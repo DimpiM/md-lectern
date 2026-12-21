@@ -4,7 +4,9 @@
 
 #include "blockmodel.h"
 
-DocumentSearch::DocumentSearch(BlockModel *model, QObject *parent) : QObject(parent), m_model(model) {}
+DocumentSearch::DocumentSearch(BlockModel *model, QObject *parent) : QObject(parent), m_model(model) {
+    connect(m_model, &BlockModel::shownTextChanged, this, &DocumentSearch::refresh);
+}
 
 int DocumentSearch::currentRow() const {
     return currentMatch().row;
@@ -47,7 +49,9 @@ void DocumentSearch::start(int fromRow, bool jump) {
     }
     setSearching(true);
     // The block list is shared, not copied, and the worker only reads it.
-    QtConcurrent::run([blocks = m_model->blocks(), query = m_query] { return TextSearch::findMatches(blocks, query); })
+    QtConcurrent::run([blocks = m_model->blocks(), query = m_query, drawn = m_model->drawnDiagrams()] {
+        return TextSearch::findMatches(blocks, query, drawn);
+    })
         .then(this, [this, generation, fromRow, jump](const QList<TextSearch::Match> &matches) {
             if (generation != m_generation)
                 return;

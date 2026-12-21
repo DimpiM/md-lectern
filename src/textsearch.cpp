@@ -98,16 +98,46 @@ int countMatches(const QString &text, const QString &query) {
     return int(occurrences(text, query).size());
 }
 
-QList<Match> findMatches(const BlockList &blocks, const QString &query) {
+QList<Match> findMatches(const BlockList &blocks, const QString &query, const QSet<QString> &drawnDiagrams) {
     QList<Match> matches;
     if (query.isEmpty())
         return matches;
     for (qsizetype row = 0; row < blocks.size(); ++row) {
-        const int count = countMatches(blocks[row].plainText, query);
+        const Block &block = blocks[row];
+        if (block.type == BlockType::Mermaid && drawnDiagrams.contains(block.plainText))
+            continue;
+        const int count = countShownMatches(block, query);
         for (int occurrence = 0; occurrence < count; ++occurrence)
             matches.append({int(row), occurrence});
     }
     return matches;
+}
+
+int countShownMatches(const Block &block, const QString &query) {
+    switch (block.type) {
+    case BlockType::Image:
+        return 0;
+    case BlockType::Table: {
+        int count = 0;
+        for (const QStringList &cells : tableGrid(block))
+            for (const QString &cell : cells)
+                count += countMatches(visibleText(cell), query);
+        return count;
+    }
+    default:
+        return countMatches(block.plainText, query);
+    }
+}
+
+QList<QStringList> tableGrid(const Block &block) {
+    QList<QStringList> grid{block.tableHeader};
+    const qsizetype width = block.tableHeader.size();
+    for (QStringList cells : block.tableRows) {
+        while (cells.size() < width)
+            cells << QString();
+        grid << cells.mid(0, width);
+    }
+    return grid;
 }
 
 QString visibleText(const QString &richText) {

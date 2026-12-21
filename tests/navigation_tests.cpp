@@ -16,6 +16,7 @@
 #include "markdownparser.h"
 #include "outline.h"
 #include "outlinemodel.h"
+#include "readerpanels.h"
 #include "quickitems.h"
 #include "textsearch.h"
 #include "textsize.h"
@@ -163,6 +164,109 @@ private slots:
         QCOMPARE(matches[2], (TextSearch::Match{0, 2}));
         QCOMPARE(TextSearch::findMatches(blocks, "aa").size(), 2);
         QVERIFY(TextSearch::findMatches(blocks, "").isEmpty());
+    }
+
+    // --- Which panel is open and has the keys, without a window -----------
+
+    void escapeStepsBackOneLevelAtATime() {
+        BlockModel model;
+        model.setBlocks(parseMarkdown(longDocument));
+        DocumentSearch search(&model);
+        ReaderPanels panels(&model, &search);
+        QSignalSpy selection(&panels, &ReaderPanels::outlineSelectionRequested);
+        QSignalSpy pageFocus(&panels, &ReaderPanels::pageFocusRequested);
+
+        panels.openSearch();
+        panels.toggleOutline();
+        QVERIFY(panels.outlineShown());
+        QVERIFY(panels.outlineKeys());
+        QCOMPARE(selection.count(), 1);
+
+        // Over the page: Escape takes the keys away and closes the contents.
+        panels.stepBack();
+        QVERIFY(!panels.outlineKeys());
+        QVERIFY(!panels.outlineOpen());
+        QVERIFY(panels.searchOpen());
+        panels.stepBack();
+        QVERIFY(!panels.searchOpen());
+        QCOMPARE(pageFocus.count(), 1);
+        panels.stepBack();
+        QVERIFY(!panels.outlineOpen());
+    }
+
+    void dockedContentsStayOpen() {
+        BlockModel model;
+        model.setBlocks(parseMarkdown(longDocument));
+        DocumentSearch search(&model);
+        ReaderPanels panels(&model, &search);
+        panels.setOutlineDocked(true);
+        panels.toggleOutline();
+        panels.leaveOutline();
+        QVERIFY(panels.outlineOpen());
+        QVERIFY(!panels.outlineKeys());
+        panels.stepBack();
+        QVERIFY(panels.outlineOpen());
+
+        // Contents over the page close on Escape even without the keys.
+        panels.setOutlineDocked(false);
+        panels.stepBack();
+        QVERIFY(!panels.outlineOpen());
+    }
+
+    void searchTakesTheKeysFromTheContents() {
+        BlockModel model;
+        model.setBlocks(parseMarkdown(longDocument));
+        DocumentSearch search(&model);
+        ReaderPanels panels(&model, &search);
+        QSignalSpy searchFocus(&panels, &ReaderPanels::searchFocusRequested);
+        panels.toggleOutline();
+        panels.openSearch();
+        QVERIFY(!panels.outlineKeys());
+        QVERIFY(panels.outlineOpen());
+        QCOMPARE(searchFocus.count(), 1);
+
+        search.find("apple");
+        QTRY_COMPARE(search.matchCount(), 3);
+        panels.closeSearch();
+        QCOMPARE(search.matchCount(), 0);
+    }
+
+    // Without a document there are no contents to show, whatever is wanted.
+    void contentsShowOnlyWithADocument() {
+        BlockModel model;
+        DocumentSearch search(&model);
+        ReaderPanels panels(&model, &search);
+        QSignalSpy shown(&panels, &ReaderPanels::outlineShownChanged);
+        panels.setOutlineOpen(true);
+        QVERIFY(!panels.outlineShown());
+        model.setBlocks(parseMarkdown(longDocument));
+        QVERIFY(panels.outlineShown());
+        QVERIFY(shown.count() >= 2);
+    }
+
+    // Only text the reader sees, and where it can be marked, counts: not an
+    // image's description, not a query spread over two table cells, and not
+    // the source of a diagram shown as a picture.
+    void onlyShownTextCounts() {
+        const BlockList blocks = parseMarkdown("![a hidden word](pic.png \"hidden title\")\n\n"
+                                               "| one | two |\n|---|---|\n| left | right |\n\n"
+                                               "```mermaid\ngraph TD; hidden-->x\n```\n");
+        QCOMPARE(TextSearch::findMatches(blocks, "hidden").size(), 1);
+        QCOMPARE(TextSearch::findMatches(blocks, "hidden", {blocks.last().plainText}).size(), 0);
+        QCOMPARE(TextSearch::findMatches(blocks, "left").size(), 1);
+        QCOMPARE(TextSearch::findMatches(blocks, "left\tright").size(), 0);
+        QCOMPARE(TextSearch::findMatches(blocks, "one\ttwo").size(), 0);
+    }
+
+    // A diagram drawn while a search is on takes its matches away.
+    void drawingADiagramCountsAgain() {
+        BlockModel model;
+        model.setBlocks(parseMarkdown("Word.\n\n```mermaid\ngraph TD; Word-->x\n```\n"));
+        DocumentSearch search(&model);
+        search.find("word");
+        QTRY_COMPARE(search.matchCount(), 2);
+        model.setDiagram(model.blocks().last().plainText, {QUrl("file:///tmp/diagram.svg"), {}});
+        QTRY_COMPARE(search.matchCount(), 1);
     }
 
     // The parser's plain text is what the reader sees: matching on it finds

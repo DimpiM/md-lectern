@@ -1,5 +1,6 @@
 #include "translator.h"
 
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -9,6 +10,8 @@
 #include <QJsonObject>
 #include <QLocale>
 #include <QRegularExpression>
+
+#include "watchedpaths.h"
 
 Translator::Translator(const QString &languageFile, const QString &catalogDirectory, QObject *parent)
     : QTranslator(parent),
@@ -114,19 +117,11 @@ QString Translator::translate(const char *, const char *sourceText, const char *
 }
 
 void Translator::reload() {
-    const auto paths = m_watcher.files() + m_watcher.directories();
-    if (!paths.isEmpty())
-        m_watcher.removePaths(paths);
-
     // omarchy-language replaces the file, which drops it from the watch, and a
     // first pick creates it, and maybe its directory; watch the nearest
     // existing directory too and re-arm every time.
-    QString directory = QFileInfo(m_languageFile).absolutePath();
-    while (!QFileInfo::exists(directory) && directory != "/")
-        directory = QFileInfo(directory).absolutePath();
-    m_watcher.addPath(directory);
-    if (QFileInfo::exists(m_languageFile))
-        m_watcher.addPath(m_languageFile);
+    WatchedPaths::watchOnly(m_watcher,
+                            {WatchedPaths::nearestExisting(QFileInfo(m_languageFile).absolutePath()), m_languageFile});
 
     // Catalogs are compiled in, so only a different language needs a reload.
     const QString language = readLanguage(m_languageFile);

@@ -77,6 +77,7 @@ BlockRow {
                 spacing: Math.round(block.reader.bodySize * 0.5)
 
                 Label {
+                    textFormat: Text.PlainText
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.Wrap
@@ -86,6 +87,7 @@ BlockRow {
                 }
                 Label {
                     objectName: "imageStatus"
+                    textFormat: Text.PlainText
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.Wrap
@@ -109,6 +111,7 @@ BlockRow {
         }
 
         Label {
+            textFormat: Text.PlainText
             visible: block.imageTitle !== ""
             width: parent.width
             horizontalAlignment: Text.AlignHCenter

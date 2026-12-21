@@ -58,6 +58,8 @@ add_md_quill_test(highlighter_tests)
 # Images: resolving sources and loading web images, against a local HTTP server.
 add_md_quill_test(images_tests)
 add_md_quill_test(watcher_tests)
+# Text from a document never runs as HTML, and odd files never hang the reader.
+add_md_quill_test(safety_tests src/resources.qrc)
 # The fake mmdc in tests/ covers caching, sharing, errors and the time limit.
 add_md_quill_test(mermaid_tests)
 

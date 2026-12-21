@@ -1,7 +1,9 @@
 #pragma once
 
 #include <QList>
+#include <QSet>
 #include <QString>
+#include <QStringList>
 
 #include "block.h"
 
@@ -23,9 +25,20 @@ struct Match {
 inline const QString matchClass = QStringLiteral("match");
 inline const QString currentMatchClass = QStringLiteral("current");
 
-// Every occurrence of the query in the blocks' plain text, ignoring case, in
-// document order. Occurrences don't overlap: "aa" in "aaaa" is two.
-QList<Match> findMatches(const BlockList &blocks, const QString &query);
+// Every occurrence of the query in the text the reader sees, ignoring case,
+// in document order. Occurrences don't overlap: "aa" in "aaaa" is two. A
+// Mermaid block whose source is in drawnDiagrams shows a picture, not text.
+QList<Match> findMatches(const BlockList &blocks, const QString &query, const QSet<QString> &drawnDiagrams = {});
+
+// How often the query occurs in what the view shows of a block as text,
+// where it can be marked: none in an image, whose description and title are
+// not marked, and a table's cells one by one, so a query never counts across
+// two cells.
+int countShownMatches(const Block &block, const QString &query);
+
+// A table's cells as the view lays them out: the header, then every row cut
+// or filled to the header's width, so no cell shifts into another column.
+QList<QStringList> tableGrid(const Block &block);
 
 // How often the query occurs in this text, ignoring case.
 int countMatches(const QString &text, const QString &query);

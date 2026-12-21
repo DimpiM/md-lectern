@@ -26,6 +26,7 @@ Rectangle {
 
     Label {
         id: captionLabel
+        textFormat: Text.PlainText
         visible: frame.caption !== ""
         anchors.top: parent.top
         anchors.topMargin: Math.round(frame.reader.codePadding * 0.6)
@@ -37,7 +38,7 @@ Rectangle {
         color: frame.reader.quoteText
     }
 
-    Flickable {
+    SideScroller {
         id: scroller
         anchors.left: parent.left
         anchors.right: parent.right
@@ -45,18 +46,11 @@ Rectangle {
         anchors.topMargin: captionLabel.visible ? 0 : frame.reader.codePadding
         anchors.leftMargin: frame.reader.codePadding
         anchors.rightMargin: frame.reader.codePadding
-        height: code.contentHeight + (horizontalBar.visible ? horizontalBar.height : 0)
+        height: implicitHeight
         contentWidth: code.implicitWidth
-        contentHeight: height
-        clip: true
-        flickableDirection: Flickable.HorizontalFlick
-        boundsBehavior: Flickable.StopAtBounds
-        interactive: contentWidth > width
-        ScrollBar.horizontal: ScrollBar {
-            id: horizontalBar
-            policy: scroller.interactive ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
-            visible: scroller.interactive
-        }
+        contentHeight: code.contentHeight
+        fadeColor: frame.reader.codeBackground
+        fadeWidth: Math.round(frame.reader.bodySize * 2.5)
 
         Text {
             id: code
@@ -69,12 +63,5 @@ Rectangle {
             font.features: { "liga": 0, "calt": 0 }
             color: frame.reader.text
         }
-    }
-
-    ScrollHint {
-        flickable: scroller
-        color: frame.reader.codeBackground
-        fadeWidth: Math.round(frame.reader.bodySize * 2.5)
-        bottomInset: horizontalBar.visible ? horizontalBar.height : 0
     }
 }

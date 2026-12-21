@@ -1,11 +1,13 @@
 #include "filewatcher.h"
 
 #include <QCryptographicHash>
-#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QtConcurrent/QtConcurrentRun>
 #include <utility>
+
+#include "regularfile.h"
+#include "watchedpaths.h"
 
 FileWatcher::FileWatcher(QObject *parent) : QObject(parent) {
     m_debounce.setSingleShot(true);
@@ -26,11 +28,21 @@ void FileWatcher::setPath(const QString &path) {
     m_debounce.stop();
     unwatchAll();
     m_path = absolutePath;
-    // Taken here, before the caller can change the file, so the first
-    // change after watching starts is never mistaken for the starting state.
-    // One file read at open costs what the reader's own load does.
-    m_last = takeSnapshot(m_path);
+    m_last = {};
+    m_hasBaseline = false;
+    m_checkWhenBaselineArrives = false;
     rearm();
+}
+
+void FileWatcher::setBaseline(bool exists, const QByteArray &contentHash) {
+    m_last = {exists, contentHash};
+    m_hasBaseline = true;
+    if (std::exchange(m_checkWhenBaselineArrives, false))
+        check();
+}
+
+QByteArray FileWatcher::contentHash(QByteArrayView content) {
+    return QCryptographicHash::hash(content, QCryptographicHash::Sha256);
 }
 
 void FileWatcher::scheduleCheck() {
@@ -43,6 +55,10 @@ void FileWatcher::scheduleCheck() {
 // for one more afterwards.
 void FileWatcher::check() {
     rearm();
+    if (!m_hasBaseline) {
+        m_checkWhenBaselineArrives = true;
+        return;
+    }
     if (m_checking) {
         m_checkAgain = true;
         return;
@@ -72,25 +88,19 @@ void FileWatcher::rearm() {
 
     // Watching the nearest existing folder means a file whose folder is
     // deleted and made again is still found when it comes back.
-    QDir folder = QFileInfo(m_path).dir();
-    while (!folder.exists() && !folder.isRoot()) {
-        if (!folder.cdUp())
-            break;
-    }
-    const QString folderPath = folder.absolutePath();
+    const QString folderPath = WatchedPaths::nearestExisting(QFileInfo(m_path).absolutePath());
 
     for (const QString &watched : m_watcher.directories()) {
         if (watched != folderPath)
             m_watcher.removePath(watched);
     }
-    if (!m_watcher.directories().contains(folderPath) && !m_watcher.addPath(folderPath))
-        qWarning("FileWatcher: cannot watch folder %s", qUtf8Printable(folderPath));
+    if (!m_watcher.directories().contains(folderPath))
+        WatchedPaths::watch(m_watcher, folderPath);
 
     // A rename or delete drops the kernel watch on the old file, so add the
     // file again whenever it exists but is no longer watched.
-    if (QFileInfo::exists(m_path) && !m_watcher.files().contains(m_path)
-        && !m_watcher.addPath(m_path))
-        qWarning("FileWatcher: cannot watch file %s", qUtf8Printable(m_path));
+    if (QFileInfo::exists(m_path) && !m_watcher.files().contains(m_path))
+        WatchedPaths::watch(m_watcher, m_path);
 }
 
 void FileWatcher::unwatchAll() {
@@ -104,12 +114,18 @@ FileWatcher::Snapshot FileWatcher::takeSnapshot(const QString &path) {
     if (path.isEmpty())
         return snapshot;
 
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) {
-        // A file that exists but cannot be read still counts as present, so a
-        // permission change is not mistaken for a deletion.
-        snapshot.exists = file.exists();
+    QFile file;
+    switch (RegularFile::open(path, file)) {
+    case RegularFile::Status::Missing:
         return snapshot;
+    case RegularFile::Status::NotAFile:
+    case RegularFile::Status::Failed:
+        // Present but not readable as a document: a permission change is not
+        // mistaken for a deletion, and a FIFO is never read.
+        snapshot.exists = true;
+        return snapshot;
+    case RegularFile::Status::Opened:
+        break;
     }
     snapshot.exists = true;
 

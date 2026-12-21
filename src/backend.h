@@ -9,10 +9,12 @@
 #include "block.h"
 #include "blockmodel.h"
 #include "codehighlighter.h"
+#include "documentloader.h"
 #include "documentsearch.h"
 #include "filewatcher.h"
 #include "mermaidrenderer.h"
 #include "outlinemodel.h"
+#include "readerpanels.h"
 #include "remoteimageloader.h"
 
 class FilePicker;
@@ -34,11 +36,12 @@ class Backend : public QObject {
     Q_PROPERTY(DocumentSearch *search READ search CONSTANT)
     // Whether the table of contents is shown; remembered between runs.
     Q_PROPERTY(bool outlineOpen READ outlineOpen WRITE setOutlineOpen NOTIFY outlineOpenChanged)
+    Q_PROPERTY(ReaderPanels *panels READ panels CONSTANT)
 
 public:
     // Turns Markdown into blocks. Runs on a worker thread, so it must not
     // touch anything but its argument.
-    using Parser = std::function<BlockList(const QString &markdown)>;
+    using Parser = DocumentLoader::Parser;
     // Hands a link to the desktop. Tests replace it to see what would open.
     using UrlOpener = std::function<void(const QUrl &url)>;
 
@@ -72,8 +75,9 @@ public:
     void setZoom(qreal zoom);
     OutlineModel *outline() { return &m_outline; }
     DocumentSearch *search() { return &m_search; }
-    bool outlineOpen() const { return m_outlineOpen; }
-    void setOutlineOpen(bool open);
+    bool outlineOpen() const { return m_panels.outlineOpen(); }
+    void setOutlineOpen(bool open) { m_panels.setOutlineOpen(open); }
+    ReaderPanels *panels() { return &m_panels; }
 
     void setParser(Parser parser);
     void setUrlOpener(UrlOpener opener);
@@ -95,11 +99,6 @@ public:
     // The fallback until a real parser is set: the whole text as one paragraph.
     static BlockList plainTextParser(const QString &markdown);
     static bool isMarkdownFile(const QString &path);
-    // Where each image source points and how large it is, for a document at
-    // this path. Reads image headers and the web image cache, so it belongs
-    // on a worker thread.
-    static QHash<QString, ImageInfo> describeImages(const BlockList &blocks, const QString &markdownFilePath,
-                                                    const QString &imageCache);
 
 public slots:
     // The theme's colors, as Theme::colors gives them, for code and diagrams.
@@ -118,17 +117,14 @@ signals:
     void anchorRequested(int row);
 
 private:
-    enum class Error { None, NotFound, Unreadable, Removed, NoPicker, PickerFailed };
-    struct LoadResult {
-        Error error = Error::None;
-        QString detail;
-        BlockList blocks;
-        QHash<QString, ImageInfo> images;
-        QHash<CodeKey, QString> highlighted;
-    };
+    enum class Error { None, NotFound, Unreadable, NotAFile, TooLarge, Removed, NoPicker, PickerFailed };
 
     void load(bool keepPosition);
-    void finishLoad(const LoadResult &result, bool keepPosition);
+    void finishLoad(const DocumentLoader::Result &result, bool keepPosition);
+    void showLoadFailure(const DocumentLoader::Result &result, bool keepPosition);
+    void showDocument(const DocumentLoader::Result &result, bool keepPosition);
+    QHash<QString, ImageInfo> withRemoteImageProgress(QHash<QString, ImageInfo> images) const;
+    static Error errorOf(DocumentLoader::Failure failure);
     // The table of contents and the search follow the blocks.
     void blocksChanged(bool newDocument);
     void recolorCode();
@@ -136,8 +132,10 @@ private:
     void showDiagram(const QString &key, const DiagramInfo &diagram);
     void showRemoteImage(const QUrl &url, const QUrl &localFile);
     void failRemoteImage(const QUrl &url, const DeferredMessage &message);
+    void updateRemoteImages(const QUrl &url, const std::function<void(ImageInfo &)> &update);
     void setError(Error error, const QString &detail = {});
     void setLoading(bool loading);
+    void saveOutlineOpen();
     void jumpToAnchor(const QString &anchor);
     QString documentDirectory() const;
 
@@ -145,6 +143,7 @@ private:
     BlockModel m_model;
     OutlineModel m_outline;
     DocumentSearch m_search{&m_model};
+    ReaderPanels m_panels{&m_model, &m_search};
     Parser m_parser = &Backend::plainTextParser;
     UrlOpener m_urlOpener;
     QString m_filePath;
@@ -161,7 +160,6 @@ private:
     bool m_recolorAfterLoad = false;
     QString m_imageCache;
     QString m_settingsFile;
-    bool m_outlineOpen = false;
     FileWatcher m_watcher;
     MermaidRenderer m_mermaid;
     // Which diagram source each pending render key belongs to.

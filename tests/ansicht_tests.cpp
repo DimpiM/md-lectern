@@ -189,7 +189,7 @@ private slots:
 
         const BlockList blocks{image("img/a b.png", "a"), image("/abs/b.png", "b"), image("https://x.org/c.png", "c"),
                                image(embedded, "d"), image("javascript:alert(1)", "e")};
-        const auto images = Backend::describeImages(blocks, dir.filePath("notes.md"), dir.filePath("cache"));
+        const auto images = DocumentLoader::describeImages(blocks, dir.filePath("notes.md"), dir.filePath("cache"));
         const ImageInfo local = images.value("img/a b.png");
         QCOMPARE(local.shownUrl.toLocalFile(), dir.filePath("img/a b.png"));
         QCOMPARE(local.size, QSize(40, 20));
