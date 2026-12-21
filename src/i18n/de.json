@@ -2,6 +2,15 @@
   "%Ln presses": { "one": "%Ln Druck", "other": "%Ln Drücke" },
   "Count": "Zählen",
   "Count one more": "Eins weiterzählen",
+  "Loading the image took too long.": "Das Laden des Bildes hat zu lange gedauert.",
+  "Only images from the web (http or https) can be loaded.": "Nur Bilder aus dem Web (http oder https) können geladen werden.",
   "Quit": "Beenden",
-  "Show or hide the shortcuts": "Tastenkürzel ein- oder ausblenden"
+  "Show or hide the shortcuts": "Tastenkürzel ein- oder ausblenden",
+  "The address does not point to an image.": "Die Adresse führt nicht zu einem Bild.",
+  "The image cache folder %1 could not be created.": "Der Bilder-Zwischenspeicher %1 konnte nicht angelegt werden.",
+  "The image could not be loaded: %1": "Das Bild konnte nicht geladen werden: %1",
+  "The image could not be saved: %1": "Das Bild konnte nicht gespeichert werden: %1",
+  "The image is larger than %1 MB.": "Das Bild ist größer als %1 MB.",
+  "The image redirected to an address that is not on the web.": "Das Bild leitet auf eine Adresse weiter, die nicht im Web liegt.",
+  "The server answered with status %1.": "Der Server antwortete mit Status %1."
 }

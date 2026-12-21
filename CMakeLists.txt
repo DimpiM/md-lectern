@@ -31,6 +31,12 @@ target_link_libraries(md-quill_tests PRIVATE md-quill_core Qt6::Test)
 add_test(NAME md-quill_tests COMMAND md-quill_tests)
 set_tests_properties(md-quill_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 
+# Images: resolving image sources and loading web images on request, tested
+# against a local HTTP server.
+add_executable(images_tests tests/images_tests.cpp)
+target_link_libraries(images_tests PRIVATE md-quill_core Qt6::Test)
+add_test(NAME images_tests COMMAND images_tests)
+
 # `cmake --install build --prefix ~/.local` puts the app in the launcher
 # before it is packaged; a package installs the same files under /usr.
 include(GNUInstallDirs)

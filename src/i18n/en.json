@@ -2,6 +2,15 @@
   "%Ln presses": { "one": "%Ln press", "other": "%Ln presses" },
   "Count": "Count",
   "Count one more": "Count one more",
+  "Loading the image took too long.": "Loading the image took too long.",
+  "Only images from the web (http or https) can be loaded.": "Only images from the web (http or https) can be loaded.",
   "Quit": "Quit",
-  "Show or hide the shortcuts": "Show or hide the shortcuts"
+  "Show or hide the shortcuts": "Show or hide the shortcuts",
+  "The address does not point to an image.": "The address does not point to an image.",
+  "The image cache folder %1 could not be created.": "The image cache folder %1 could not be created.",
+  "The image could not be loaded: %1": "The image could not be loaded: %1",
+  "The image could not be saved: %1": "The image could not be saved: %1",
+  "The image is larger than %1 MB.": "The image is larger than %1 MB.",
+  "The image redirected to an address that is not on the web.": "The image redirected to an address that is not on the web.",
+  "The server answered with status %1.": "The server answered with status %1."
 }
