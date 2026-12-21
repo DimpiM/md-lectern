@@ -24,8 +24,18 @@ public:
 
     QString path() const;
     // Watches this file instead of the previous one, without reporting
-    // anything for the switch itself. An empty path stops watching.
+    // anything for the switch itself. An empty path stops watching. Nothing
+    // is read here: what counts as a change waits for setBaseline().
     void setPath(const QString &path);
+    // The content the caller has shown, read by the caller on its own
+    // thread: later reports are about differences from it. Comparing with
+    // what was shown, rather than with a second read, means a save between
+    // the caller's read and the watcher's is never missed. Changes seen
+    // before the first baseline are checked once it is set.
+    void setBaseline(bool exists, const QByteArray &contentHash);
+
+    // What setBaseline() expects for these bytes.
+    static QByteArray contentHash(QByteArrayView content);
 
 signals:
     // The file's content differs from the last one seen, or it reappeared.
@@ -48,6 +58,8 @@ private:
 
     QString m_path;
     Snapshot m_last;
+    bool m_hasBaseline = false;
+    bool m_checkWhenBaselineArrives = false;
     QFileSystemWatcher m_watcher;
     QTimer m_debounce;
     bool m_checking = false;

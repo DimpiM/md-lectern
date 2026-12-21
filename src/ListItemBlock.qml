@@ -28,6 +28,7 @@ BlockRow {
 
         // Same font and line height as the item's text, so they share a baseline.
         Text {
+            textFormat: Text.PlainText
             visible: !block.task
             anchors.left: parent.left
             anchors.right: parent.right
@@ -54,6 +55,7 @@ BlockRow {
             border.color: block.reader.quoteText
 
             Text {
+                textFormat: Text.PlainText
                 anchors.centerIn: parent
                 visible: block.done
                 text: "✓"

@@ -45,6 +45,7 @@ Rectangle {
 
     Label {
         id: heading
+        textFormat: Text.PlainText
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
@@ -114,6 +115,7 @@ Rectangle {
 
             Label {
                 id: label
+                textFormat: Text.PlainText
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
@@ -140,6 +142,7 @@ Rectangle {
     // A document without headings gets a word, never a blank pane.
     Label {
         objectName: "outlineEmpty"
+        textFormat: Text.PlainText
         visible: entries.count === 0
         anchors.left: parent.left
         anchors.right: parent.right

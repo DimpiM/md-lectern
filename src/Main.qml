@@ -28,11 +28,12 @@ ApplicationWindow {
     // The table of contents sits beside the page when the window has room
     // for both, and over the page otherwise, rather than squeezing the text.
     readonly property int outlineWidth: Math.max(220, Math.min(360, Math.round(page.bodySize * 15)))
-    readonly property bool outlineShown: backend.outlineOpen && win.hasBlocks
     readonly property bool outlineDocked: width - outlineWidth >= page.maxColumnWidth + 2 * sideMargin
-    // While true, the arrow keys and Enter work the table of contents.
-    property bool outlineKeys: false
-    property bool searchOpen: false
+    // Which panels are open and which has the keys is decided in C++.
+    readonly property var panels: backend.panels
+    readonly property bool outlineShown: panels.outlineShown
+    readonly property bool outlineKeys: panels.outlineKeys
+    readonly property bool searchOpen: panels.searchOpen
     // Single-key shortcuts are off while the search field has the keyboard,
     // or typing an N would jump to the next match.
     readonly property bool typing: searchBar.typing
@@ -124,45 +125,9 @@ ApplicationWindow {
         win.showRow(row, ListView.Center)
     }
 
-    function toggleOutline() {
-        const open = !backend.outlineOpen
-        backend.outlineOpen = open
-        win.outlineKeys = open
-        if (open)
-            outlinePane.selectCurrent()
-    }
-
     function chooseOutlineEntry(row) {
         win.showRow(row, ListView.Beginning)
-        win.outlineKeys = false
-        if (!win.outlineDocked)
-            backend.outlineOpen = false
-    }
-
-    function openSearch() {
-        win.searchOpen = true
-        win.outlineKeys = false
-        searchBar.activate()
-    }
-
-    function closeSearch() {
-        win.searchOpen = false
-        backend.search.clear()
-        blocks.forceActiveFocus()
-    }
-
-    // Escape steps back one level: out of the table of contents, then out
-    // of the search.
-    function stepBack() {
-        if (win.outlineKeys) {
-            win.outlineKeys = false
-            if (!win.outlineDocked)
-                backend.outlineOpen = false
-        } else if (win.searchOpen) {
-            win.closeSearch()
-        } else if (win.outlineShown && !win.outlineDocked) {
-            backend.outlineOpen = false
-        }
+        win.panels.leaveOutline()
     }
 
     function stickToEnd() {
@@ -210,9 +175,9 @@ ApplicationWindow {
     Shortcut { sequences: ["G", "Home"]; enabled: !win.typing; onActivated: win.jumpTo(false) }
     Shortcut { sequences: ["Shift+G", "End"]; enabled: !win.typing; onActivated: win.jumpTo(true) }
     Shortcut { sequence: "R"; enabled: !win.typing; onActivated: backend.reload() }
-    Shortcut { sequence: "T"; enabled: !win.typing && win.hasBlocks; onActivated: win.toggleOutline() }
-    Shortcut { sequence: "/"; enabled: !win.typing && win.hasBlocks; onActivated: win.openSearch() }
-    Shortcut { sequence: "Ctrl+F"; enabled: win.hasBlocks; onActivated: win.openSearch() }
+    Shortcut { sequence: "T"; enabled: !win.typing && win.hasBlocks; onActivated: win.panels.toggleOutline() }
+    Shortcut { sequence: "/"; enabled: !win.typing && win.hasBlocks; onActivated: win.panels.openSearch() }
+    Shortcut { sequence: "Ctrl+F"; enabled: win.hasBlocks; onActivated: win.panels.openSearch() }
     Shortcut {
         sequences: ["N", "Return", "Enter"]
         enabled: !win.typing && (win.outlineKeys || win.searchOpen)
@@ -223,7 +188,7 @@ ApplicationWindow {
         enabled: !win.typing && win.searchOpen && !win.outlineKeys
         onActivated: backend.search.previous()
     }
-    Shortcut { sequence: "Escape"; enabled: !win.typing && !help.opened; onActivated: win.stepBack() }
+    Shortcut { sequence: "Escape"; enabled: !win.typing && !help.opened; onActivated: win.panels.stepBack() }
     Shortcut { sequence: "Ctrl+O"; onActivated: backend.pickFile() }
     Shortcut { sequences: ["Ctrl++", "Ctrl+="]; onActivated: backend.zoomIn() }
     Shortcut { sequence: "Ctrl+-"; onActivated: backend.zoomOut() }
@@ -238,6 +203,19 @@ ApplicationWindow {
     Connections {
         target: backend.search
         function onJumpRequested(row) { win.revealRow(row) }
+    }
+
+    Connections {
+        target: win.panels
+        function onOutlineSelectionRequested() { outlinePane.selectCurrent() }
+        function onSearchFocusRequested() { searchBar.activate() }
+        function onPageFocusRequested() { blocks.forceActiveFocus() }
+    }
+
+    Binding {
+        target: win.panels
+        property: "outlineDocked"
+        value: win.outlineDocked
     }
 
     Binding {
@@ -275,7 +253,7 @@ ApplicationWindow {
             z: 1
             anchors.fill: parent
             visible: win.outlineShown && !win.outlineDocked
-            onClicked: win.stepBack()
+            onClicked: win.panels.stepBack()
 
             Rectangle {
                 anchors.fill: parent
@@ -322,7 +300,7 @@ ApplicationWindow {
             // and the arrows work after a click out of the search field.
             TapHandler {
                 onTapped: {
-                    win.outlineKeys = false
+                    win.panels.focusPage()
                     blocks.forceActiveFocus()
                 }
             }
@@ -366,6 +344,7 @@ ApplicationWindow {
             }
             Label {
                 objectName: "noticeTitle"
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
@@ -378,6 +357,7 @@ ApplicationWindow {
             }
             Label {
                 objectName: "noticeText"
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
@@ -400,6 +380,7 @@ ApplicationWindow {
                 // A highlighted button colors its caption by Material's own
                 // rule, which can't read on every accent.
                 contentItem: Label {
+                    textFormat: Text.PlainText
                     text: openButton.text
                     font: openButton.font
                     color: theme.accentForeground
@@ -408,6 +389,7 @@ ApplicationWindow {
                 }
             }
             Label {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
@@ -431,7 +413,7 @@ ApplicationWindow {
             reader: page
             search: backend.search
             fromRow: win.topRow
-            onCloseRequested: win.closeSearch()
+            onCloseRequested: win.panels.closeSearch()
         }
 
         BusyIndicator {
@@ -456,6 +438,7 @@ ApplicationWindow {
 
             Label {
                 id: stripText
+                textFormat: Text.PlainText
                 anchors.centerIn: parent
                 width: parent.width - 40
                 horizontalAlignment: Text.AlignHCenter
@@ -486,6 +469,7 @@ ApplicationWindow {
 
             Label {
                 id: zoomLabel
+                textFormat: Text.PlainText
                 anchors.centerIn: parent
                 // Formatted in the language's locale, so it follows a switch.
                 text: qsTr("%1 %").arg(Math.round(backend.zoom * 100).toLocaleString(Qt.locale(translator.language), "f", 0))
@@ -520,6 +504,7 @@ ApplicationWindow {
             LayoutMirroring.childrenInherit: true
 
             Label {
+                textFormat: Text.PlainText
                 Layout.bottomMargin: 6
                 text: qsTr("Keyboard shortcuts")
                 font.pixelSize: 20
@@ -530,15 +515,15 @@ ApplicationWindow {
                 model: [
                     { keys: "J / ↓", action: qsTr("Scroll down") },
                     { keys: "K / ↑", action: qsTr("Scroll up") },
-                    { keys: "Space / PgDn", action: qsTr("Next page") },
-                    { keys: "Shift+Space / PgUp", action: qsTr("Previous page") },
-                    { keys: "G / Home", action: qsTr("Go to the top") },
-                    { keys: "Shift+G / End", action: qsTr("Go to the end") },
+                    { keys: qsTr("Space / PgDn"), action: qsTr("Next page") },
+                    { keys: qsTr("Shift+Space / PgUp"), action: qsTr("Previous page") },
+                    { keys: qsTr("G / Home"), action: qsTr("Go to the top") },
+                    { keys: qsTr("Shift+G / End"), action: qsTr("Go to the end") },
                     { keys: "T", action: qsTr("Show or hide the contents") },
                     { keys: "/ · Ctrl+F", action: qsTr("Find in the document") },
                     { keys: "N / Enter", action: qsTr("Next match") },
                     { keys: "Shift+N / Shift+Enter", action: qsTr("Previous match") },
-                    { keys: "Esc", action: qsTr("Close the search or the contents") },
+                    { keys: qsTr("Esc"), action: qsTr("Close the search or the contents") },
                     { keys: "R", action: qsTr("Reload the file") },
                     { keys: "Ctrl+O", action: qsTr("Open a file") },
                     { keys: "Ctrl++ / Ctrl+-", action: qsTr("Larger or smaller text") },
@@ -551,12 +536,13 @@ ApplicationWindow {
                     spacing: 24
 
                     Label {
+                        textFormat: Text.PlainText
                         Layout.preferredWidth: 150
                         text: modelData.keys
                         color: theme.accent
                         font.bold: true
                     }
-                    Label { text: modelData.action }
+                    Label { text: modelData.action; textFormat: Text.PlainText }
                 }
             }
         }

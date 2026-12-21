@@ -69,6 +69,7 @@ Rectangle {
 
         Label {
             objectName: "searchCount"
+            textFormat: Text.PlainText
             Layout.minimumWidth: Math.round(bar.reader.bodySize * 4)
             horizontalAlignment: Text.AlignHCenter
             font.features: { "tnum": 1 }

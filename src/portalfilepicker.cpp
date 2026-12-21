@@ -3,7 +3,6 @@
 
 #include <QDBusArgument>
 #include <QDBusConnection>
-#include <QDBusInterface>
 #include <QDBusMessage>
 #include <QDBusMetaType>
 #include <QDBusObjectPath>
@@ -15,7 +14,6 @@
 
 namespace {
 
-const QString portalService = QStringLiteral("org.freedesktop.portal.Desktop");
 const QString requestInterface = QStringLiteral("org.freedesktop.portal.Request");
 
 // The portal's filter rules: type 0 is a glob, type 1 a MIME type.
@@ -92,7 +90,11 @@ QString defaultFolder() {
 
 } // namespace
 
-PortalFilePicker::PortalFilePicker(QObject *parent) : FilePicker(parent) {
+PortalFilePicker::PortalFilePicker(QObject *parent)
+    : PortalFilePicker(QDBusConnection::sessionBus(), defaultService, parent) {}
+
+PortalFilePicker::PortalFilePicker(const QDBusConnection &bus, const QString &service, QObject *parent)
+    : FilePicker(parent), m_bus(bus), m_service(service) {
     registerPortalFilterTypes();
 }
 
@@ -122,7 +124,7 @@ void PortalFilePicker::openDocument(const QString &startFolder) {
 
 bool PortalFilePicker::connectToRequestPath(const QString &path) {
     m_pendingPath = path;
-    return QDBusConnection::sessionBus().connect(portalService, m_pendingPath, requestInterface,
+    return m_bus.connect(m_service, m_pendingPath, requestInterface,
                                                  QStringLiteral("Response"), this,
                                                  SLOT(handleResponse(uint,QVariantMap)));
 }
@@ -132,8 +134,8 @@ void PortalFilePicker::closePendingRequest() {
         return;
     // Send directly rather than through QDBusInterface, whose constructor
     // blocks on synchronous Introspect and could stall shutdown if the portal hung.
-    QDBusConnection::sessionBus().send(
-        QDBusMessage::createMethodCall(portalService, m_pendingPath, requestInterface, QStringLiteral("Close")));
+    m_bus.send(
+        QDBusMessage::createMethodCall(m_service, m_pendingPath, requestInterface, QStringLiteral("Close")));
 }
 
 void PortalFilePicker::requestFile(const QString &title, QVariantMap options) {
@@ -145,10 +147,7 @@ void PortalFilePicker::requestFile(const QString &title, QVariantMap options) {
         clearPending();
     }
 
-    QDBusConnection bus = QDBusConnection::sessionBus();
-    QDBusInterface portal(portalService, QStringLiteral("/org/freedesktop/portal/desktop"),
-                          QStringLiteral("org.freedesktop.portal.FileChooser"), bus);
-    if (!portal.isValid()) {
+    if (!m_bus.isConnected()) {
         emit failed(tr("The XDG desktop portal file chooser is not available."));
         return;
     }
@@ -158,7 +157,7 @@ void PortalFilePicker::requestFile(const QString &title, QVariantMap options) {
     // can't slip past while our match rule is still being installed.
     const QString token = portalToken();
     options.insert(QStringLiteral("handle_token"), token);
-    QString sender = bus.baseService().mid(1);
+    QString sender = m_bus.baseService().mid(1);
     sender.replace(QLatin1Char('.'), QLatin1Char('_'));
     const QString predictedPath = QStringLiteral("/org/freedesktop/portal/desktop/request/%1/%2").arg(sender, token);
 
@@ -170,8 +169,14 @@ void PortalFilePicker::requestFile(const QString &title, QVariantMap options) {
     }
 
     const int generation = ++m_pendingGeneration;
-    auto *watcher = new QDBusPendingCallWatcher(portal.asyncCall(QStringLiteral("OpenFile"), QString(), title, options),
-                                                this);
+    // Built by hand rather than through QDBusInterface, whose constructor
+    // asks the portal to describe itself and waits for the answer: a portal
+    // that hangs would freeze the window until D-Bus gives up.
+    QDBusMessage openFile = QDBusMessage::createMethodCall(m_service, QStringLiteral("/org/freedesktop/portal/desktop"),
+                                                           QStringLiteral("org.freedesktop.portal.FileChooser"),
+                                                           QStringLiteral("OpenFile"));
+    openFile << QString() << title << options;
+    auto *watcher = new QDBusPendingCallWatcher(m_bus.asyncCall(openFile), this);
     m_pendingWatcher = watcher;
 
     connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher, generation]() {
@@ -195,7 +200,7 @@ void PortalFilePicker::requestFile(const QString &title, QVariantMap options) {
         // handle_token predicts; move our subscription over if so.
         const QString actualPath = reply.value().path();
         if (actualPath != m_pendingPath) {
-            QDBusConnection::sessionBus().disconnect(portalService, m_pendingPath, requestInterface,
+            m_bus.disconnect(m_service, m_pendingPath, requestInterface,
                                                      QStringLiteral("Response"), this,
                                                      SLOT(handleResponse(uint,QVariantMap)));
             if (!connectToRequestPath(actualPath)) {
@@ -224,7 +229,7 @@ void PortalFilePicker::clearPending() {
         m_pendingWatcher = nullptr;
     }
     if (!m_pendingPath.isEmpty()) {
-        QDBusConnection::sessionBus().disconnect(portalService, m_pendingPath, requestInterface,
+        m_bus.disconnect(m_service, m_pendingPath, requestInterface,
                                                  QStringLiteral("Response"), this,
                                                  SLOT(handleResponse(uint,QVariantMap)));
     }

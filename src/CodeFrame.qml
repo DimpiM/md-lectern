@@ -26,6 +26,7 @@ Rectangle {
 
     Label {
         id: captionLabel
+        textFormat: Text.PlainText
         visible: frame.caption !== ""
         anchors.top: parent.top
         anchors.topMargin: Math.round(frame.reader.codePadding * 0.6)

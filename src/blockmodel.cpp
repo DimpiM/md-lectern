@@ -200,14 +200,9 @@ QVariantList BlockModel::tableCells(const Block &block, int blockRow) const {
             cells << QVariantMap{{"text", text}, {"row", row}, {"column", int(column)}};
         }
     };
-    addRow(block.tableHeader, -1);
-    for (qsizetype row = 0; row < block.tableRows.size(); ++row) {
-        // A short row still fills the grid, or every later cell shifts left.
-        QStringList texts = block.tableRows[row];
-        while (texts.size() < block.tableHeader.size())
-            texts << QString();
-        addRow(texts.mid(0, block.tableHeader.size()), int(row));
-    }
+    const QList<QStringList> grid = TextSearch::tableGrid(block);
+    for (qsizetype row = 0; row < grid.size(); ++row)
+        addRow(grid[row], int(row) - 1);
     return cells;
 }
 
@@ -251,9 +246,20 @@ void BlockModel::setHighlightedCode(const QHash<CodeKey, QString> &highlighted) 
 }
 
 void BlockModel::setDiagram(const QString &source, const DiagramInfo &diagram) {
+    const bool wasDrawn = !m_diagrams.value(source).svg.isEmpty();
     m_diagrams.insert(source, diagram);
     emitChanged(BlockType::Mermaid, [&source](const Block &block) { return block.plainText == source; },
                 diagramRoles);
+    if (wasDrawn != !diagram.svg.isEmpty())
+        emit shownTextChanged();
+}
+
+QSet<QString> BlockModel::drawnDiagrams() const {
+    QSet<QString> drawn;
+    for (auto it = m_diagrams.cbegin(); it != m_diagrams.cend(); ++it)
+        if (!it->svg.isEmpty())
+            drawn.insert(it.key());
+    return drawn;
 }
 
 void BlockModel::retranslate() {

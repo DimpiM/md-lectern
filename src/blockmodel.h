@@ -2,6 +2,7 @@
 
 #include <QAbstractListModel>
 #include <QHash>
+#include <QSet>
 #include <QSize>
 #include <QString>
 #include <QUrl>
@@ -103,6 +104,9 @@ public:
     // Code blocks' rich text; a block not in it shows its source uncolored.
     void setHighlightedCode(const QHash<CodeKey, QString> &highlighted);
     void setDiagram(const QString &source, const DiagramInfo &diagram);
+    // The sources of the Mermaid diagrams shown as pictures, whose text the
+    // reader doesn't see.
+    QSet<QString> drawnDiagrams() const;
 
     // While a search is on, the text roles mark every match of the query,
     // and the current match more strongly. Marking happens as a row is read,
@@ -125,6 +129,8 @@ public:
 
 signals:
     void countChanged();
+    // A block's text was replaced by a picture or came back: a search counts again.
+    void shownTextChanged();
 
 private:
     QVariantList tableCells(const Block &block, int row) const;

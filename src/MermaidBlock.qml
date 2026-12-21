@@ -73,6 +73,7 @@ BlockRow {
 
         Label {
             objectName: "diagramError"
+            textFormat: Text.PlainText
             visible: block.diagramError !== ""
             width: parent.width
             wrapMode: Text.Wrap

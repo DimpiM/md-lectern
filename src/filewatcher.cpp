@@ -7,6 +7,8 @@
 #include <QtConcurrent/QtConcurrentRun>
 #include <utility>
 
+#include "regularfile.h"
+
 FileWatcher::FileWatcher(QObject *parent) : QObject(parent) {
     m_debounce.setSingleShot(true);
     m_debounce.setInterval(DebounceMilliseconds);
@@ -26,11 +28,21 @@ void FileWatcher::setPath(const QString &path) {
     m_debounce.stop();
     unwatchAll();
     m_path = absolutePath;
-    // Taken here, before the caller can change the file, so the first
-    // change after watching starts is never mistaken for the starting state.
-    // One file read at open costs what the reader's own load does.
-    m_last = takeSnapshot(m_path);
+    m_last = {};
+    m_hasBaseline = false;
+    m_checkWhenBaselineArrives = false;
     rearm();
+}
+
+void FileWatcher::setBaseline(bool exists, const QByteArray &contentHash) {
+    m_last = {exists, contentHash};
+    m_hasBaseline = true;
+    if (std::exchange(m_checkWhenBaselineArrives, false))
+        check();
+}
+
+QByteArray FileWatcher::contentHash(QByteArrayView content) {
+    return QCryptographicHash::hash(content, QCryptographicHash::Sha256);
 }
 
 void FileWatcher::scheduleCheck() {
@@ -43,6 +55,10 @@ void FileWatcher::scheduleCheck() {
 // for one more afterwards.
 void FileWatcher::check() {
     rearm();
+    if (!m_hasBaseline) {
+        m_checkWhenBaselineArrives = true;
+        return;
+    }
     if (m_checking) {
         m_checkAgain = true;
         return;
@@ -104,12 +120,18 @@ FileWatcher::Snapshot FileWatcher::takeSnapshot(const QString &path) {
     if (path.isEmpty())
         return snapshot;
 
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) {
-        // A file that exists but cannot be read still counts as present, so a
-        // permission change is not mistaken for a deletion.
-        snapshot.exists = file.exists();
+    QFile file;
+    switch (RegularFile::open(path, file)) {
+    case RegularFile::Status::Missing:
         return snapshot;
+    case RegularFile::Status::NotAFile:
+    case RegularFile::Status::Failed:
+        // Present but not readable as a document: a permission change is not
+        // mistaken for a deletion, and a FIFO is never read.
+        snapshot.exists = true;
+        return snapshot;
+    case RegularFile::Status::Opened:
+        break;
     }
     snapshot.exists = true;
 
