@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=MD Quill
+Name[de]=MD Quill
+Comment=Read Markdown files, beautifully rendered
+Comment[de]=Markdown-Dateien schön dargestellt lesen
+Exec=md-quill %f
+Icon=md-quill
+Terminal=false
+Categories=Utility;
+StartupWMClass=md-quill
