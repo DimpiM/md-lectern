@@ -1,10 +1,13 @@
 #include "textsize.h"
 
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QRegularExpression>
 #include <cmath>
+
+#include "watchedpaths.h"
 
 namespace {
 
@@ -53,22 +56,12 @@ std::optional<int> TextSize::readBaseSize(const QString &path) {
 }
 
 void TextSize::reload() {
-    const QStringList watched = m_watcher.files() + m_watcher.directories();
-    if (!watched.isEmpty())
-        m_watcher.removePaths(watched);
     // Saving through a rename replaces the file, so watch the folders too and
     // re-arm after every change.
-    QStringList candidates;
-    for (const QString &file : {m_userConfig, m_themeConfig}) {
-        QString ancestor = QFileInfo(file).absolutePath();
-        while (!QFileInfo::exists(ancestor) && ancestor != "/")
-            ancestor = QFileInfo(ancestor).absolutePath();
-        candidates << ancestor << file;
-    }
-    candidates.removeDuplicates();
-    for (const QString &path : std::as_const(candidates))
-        if (QFileInfo::exists(path))
-            m_watcher.addPath(path);
+    QStringList paths;
+    for (const QString &file : {m_userConfig, m_themeConfig})
+        paths << WatchedPaths::nearestExisting(QFileInfo(file).absolutePath()) << file;
+    WatchedPaths::watchOnly(m_watcher, paths);
 
     const int size = readBaseSize(m_userConfig).value_or(readBaseSize(m_themeConfig).value_or(defaultBaseSize));
     if (size != m_baseSize) {

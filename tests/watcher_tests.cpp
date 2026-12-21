@@ -3,6 +3,7 @@
 #include <memory>
 
 #include <QDir>
+#include <QRegularExpression>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QSaveFile>
@@ -11,6 +12,7 @@
 #include <QtTest>
 
 #include "filewatcher.h"
+#include "watchedpaths.h"
 
 namespace {
 
@@ -70,6 +72,8 @@ private slots:
     void changeBeforeTheBaselineIsCheckedAfterIt();
     void saveBetweenReadAndWatchIsReported();
     void fifoIsNeverRead();
+    void nearestExistingFindsTheAncestor();
+    void failedWatchIsReported();
 
 private:
     QString filePath() const { return m_dir->filePath(QStringLiteral("doc.md")); }
@@ -280,6 +284,23 @@ void WatcherTests::fifoIsNeverRead() {
     QVERIFY(mkfifo(QFile::encodeName(filePath()).constData(), 0600) == 0);
     QVERIFY(changed.wait(SignalTimeoutMilliseconds));
     QCOMPARE(removed.count(), 0);
+}
+
+void WatcherTests::nearestExistingFindsTheAncestor() {
+    const QString missing = m_dir->filePath(QStringLiteral("not/yet/there.toml"));
+    QCOMPARE(WatchedPaths::nearestExisting(missing), QFileInfo(m_dir->path()).absoluteFilePath());
+    QCOMPARE(WatchedPaths::nearestExisting(filePath()), QFileInfo(filePath()).absoluteFilePath());
+}
+
+// A watch that can't be set up means changes are missed: that is said, not
+// swallowed.
+void WatcherTests::failedWatchIsReported() {
+    QFileSystemWatcher watcher;
+    const QString missing = m_dir->filePath(QStringLiteral("missing.md"));
+    QTest::ignoreMessage(QtWarningMsg, QRegularExpression("cannot watch .*missing\\.md"));
+    WatchedPaths::watch(watcher, missing);
+    WatchedPaths::watchOnly(watcher, {missing, m_dir->path()});
+    QCOMPARE(watcher.directories(), QStringList{m_dir->path()});
 }
 
 QTEST_GUILESS_MAIN(WatcherTests)

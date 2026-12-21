@@ -16,6 +16,7 @@
         <file alias="RuleBlock.qml">RuleBlock.qml</file>
         <file alias="HtmlBlock.qml">HtmlBlock.qml</file>
         <file alias="ScrollHint.qml">ScrollHint.qml</file>
+        <file alias="SideScroller.qml">SideScroller.qml</file>
         <file alias="OutlinePane.qml">OutlinePane.qml</file>
         <file alias="SearchBar.qml">SearchBar.qml</file>
         <file alias="md-quill.svg">../share/md-quill.svg</file>

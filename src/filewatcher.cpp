@@ -1,13 +1,13 @@
 #include "filewatcher.h"
 
 #include <QCryptographicHash>
-#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QtConcurrent/QtConcurrentRun>
 #include <utility>
 
 #include "regularfile.h"
+#include "watchedpaths.h"
 
 FileWatcher::FileWatcher(QObject *parent) : QObject(parent) {
     m_debounce.setSingleShot(true);
@@ -88,25 +88,19 @@ void FileWatcher::rearm() {
 
     // Watching the nearest existing folder means a file whose folder is
     // deleted and made again is still found when it comes back.
-    QDir folder = QFileInfo(m_path).dir();
-    while (!folder.exists() && !folder.isRoot()) {
-        if (!folder.cdUp())
-            break;
-    }
-    const QString folderPath = folder.absolutePath();
+    const QString folderPath = WatchedPaths::nearestExisting(QFileInfo(m_path).absolutePath());
 
     for (const QString &watched : m_watcher.directories()) {
         if (watched != folderPath)
             m_watcher.removePath(watched);
     }
-    if (!m_watcher.directories().contains(folderPath) && !m_watcher.addPath(folderPath))
-        qWarning("FileWatcher: cannot watch folder %s", qUtf8Printable(folderPath));
+    if (!m_watcher.directories().contains(folderPath))
+        WatchedPaths::watch(m_watcher, folderPath);
 
     // A rename or delete drops the kernel watch on the old file, so add the
     // file again whenever it exists but is no longer watched.
-    if (QFileInfo::exists(m_path) && !m_watcher.files().contains(m_path)
-        && !m_watcher.addPath(m_path))
-        qWarning("FileWatcher: cannot watch file %s", qUtf8Printable(m_path));
+    if (QFileInfo::exists(m_path) && !m_watcher.files().contains(m_path))
+        WatchedPaths::watch(m_watcher, m_path);
 }
 
 void FileWatcher::unwatchAll() {

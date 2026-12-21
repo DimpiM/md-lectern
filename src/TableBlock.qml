@@ -17,28 +17,21 @@ BlockRow {
     Rectangle {
         id: frame
         width: Math.min(parent.width, grid.implicitWidth + 2 * border.width)
-        height: grid.implicitHeight + 2 * border.width + (horizontalBar.visible ? horizontalBar.height : 0)
+        height: scroller.implicitHeight + 2 * border.width
         radius: Math.min(4, theme.radius)
         color: "transparent"
         border.width: 1
         border.color: block.reader.border
         clip: true
 
-        Flickable {
+        SideScroller {
             id: scroller
             anchors.fill: parent
             anchors.margins: frame.border.width
             contentWidth: grid.implicitWidth
             contentHeight: grid.implicitHeight
-            clip: true
-            flickableDirection: Flickable.HorizontalFlick
-            boundsBehavior: Flickable.StopAtBounds
-            interactive: contentWidth > width
-            ScrollBar.horizontal: ScrollBar {
-                id: horizontalBar
-                policy: scroller.interactive ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
-                visible: scroller.interactive
-            }
+            fadeColor: block.reader.background
+            fadeWidth: Math.round(block.reader.bodySize * 2.5)
 
             GridLayout {
                 id: grid
@@ -88,13 +81,6 @@ BlockRow {
                     }
                 }
             }
-        }
-
-        ScrollHint {
-            flickable: scroller
-            color: block.reader.background
-            fadeWidth: Math.round(block.reader.bodySize * 2.5)
-            bottomInset: horizontalBar.visible ? horizontalBar.height : 0
         }
     }
 }
