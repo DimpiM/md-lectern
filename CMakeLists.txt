@@ -31,6 +31,11 @@ target_link_libraries(md-quill_tests PRIVATE md-quill_core Qt6::Test)
 add_test(NAME md-quill_tests COMMAND md-quill_tests)
 set_tests_properties(md-quill_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 
+# File watcher: reports changes to the open file.
+add_executable(watcher_tests tests/watcher_tests.cpp)
+target_link_libraries(watcher_tests PRIVATE md-quill_core Qt6::Test)
+add_test(NAME watcher_tests COMMAND watcher_tests)
+
 # `cmake --install build --prefix ~/.local` puts the app in the launcher
 # before it is packaged; a package installs the same files under /usr.
 include(GNUInstallDirs)
