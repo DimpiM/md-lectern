@@ -2,6 +2,9 @@
   "%Ln presses": { "one": "%Ln Druck", "other": "%Ln Drücke" },
   "Count": "Zählen",
   "Count one more": "Eins weiterzählen",
+  "Mermaid diagrams need the program mmdc, which is not installed. Install it with: %1": "Mermaid-Diagramme brauchen das Programm mmdc, das nicht installiert ist. Installieren mit: %1",
   "Quit": "Beenden",
-  "Show or hide the shortcuts": "Tastenkürzel ein- oder ausblenden"
+  "Show or hide the shortcuts": "Tastenkürzel ein- oder ausblenden",
+  "The diagram could not be drawn: %1": "Das Diagramm konnte nicht gezeichnet werden: %1",
+  "The diagram took longer than %Ln seconds and was stopped.": { "one": "Das Diagramm brauchte länger als %Ln Sekunde und wurde abgebrochen.", "other": "Das Diagramm brauchte länger als %Ln Sekunden und wurde abgebrochen." }
 }

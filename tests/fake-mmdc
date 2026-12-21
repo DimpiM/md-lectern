@@ -1,0 +1,36 @@
+#!/bin/bash
+# Stands in for the mermaid-cli in tests/mermaid_tests.cpp. What it does is
+# chosen by a marker in the diagram it reads from stdin, so tests can run
+# several kinds at once. Every start is logged to $FAKE_MMDC_LOG when set.
+set -u
+
+source=$(cat)
+config=""
+while [ $# -gt 0 ]; do
+  if [ "$1" = "--configFile" ]; then
+    config=$(cat "$2")
+  fi
+  shift
+done
+if [ -n "${FAKE_MMDC_LOG:-}" ]; then
+  echo "start" >> "$FAKE_MMDC_LOG"
+fi
+
+case "$source" in
+  *fake:hang*)
+    exec sleep 60
+    ;;
+  *fake:fail*)
+    printf '\nError: Parse error on line 2:\n...A -->\n------^\nExpecting NODE_STRING, got EOF\n' >&2
+    printf 'Parser.parseError (https://example.invalid/mermaid.mjs:1721:21)\n' >&2
+    printf '    at async renderMermaid (file:///cli/index.js:690:22)\n' >&2
+    exit 1
+    ;;
+  *fake:empty*)
+    exit 0
+    ;;
+  *fake:slow*)
+    sleep 0.4
+    ;;
+esac
+printf '<svg xmlns="http://www.w3.org/2000/svg"><desc>%s</desc></svg>\n' "$config"

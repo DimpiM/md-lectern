@@ -2,6 +2,9 @@
   "%Ln presses": { "one": "%Ln press", "other": "%Ln presses" },
   "Count": "Count",
   "Count one more": "Count one more",
+  "Mermaid diagrams need the program mmdc, which is not installed. Install it with: %1": "Mermaid diagrams need the program mmdc, which is not installed. Install it with: %1",
   "Quit": "Quit",
-  "Show or hide the shortcuts": "Show or hide the shortcuts"
+  "Show or hide the shortcuts": "Show or hide the shortcuts",
+  "The diagram could not be drawn: %1": "The diagram could not be drawn: %1",
+  "The diagram took longer than %Ln seconds and was stopped.": { "one": "The diagram took longer than %Ln second and was stopped.", "other": "The diagram took longer than %Ln seconds and was stopped." }
 }
