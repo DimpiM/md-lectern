@@ -89,5 +89,12 @@ BlockRow {
                 }
             }
         }
+
+        ScrollHint {
+            flickable: scroller
+            color: block.reader.background
+            fadeWidth: Math.round(block.reader.bodySize * 2.5)
+            bottomInset: horizontalBar.visible ? horizontalBar.height : 0
+        }
     }
 }

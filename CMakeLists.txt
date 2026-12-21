@@ -46,6 +46,8 @@ endfunction()
 add_md_quill_test(md-quill_tests src/resources.qrc)
 add_md_quill_test(ansicht_tests src/resources.qrc)
 add_md_quill_test(integration_tests src/resources.qrc)
+# The table of contents and the search, down to the keys in the real window.
+add_md_quill_test(navigation_tests src/resources.qrc)
 add_md_quill_test(parser_tests)
 add_md_quill_test(highlighter_tests)
 # Images: resolving sources and loading web images, against a local HTTP server.

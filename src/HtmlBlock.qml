@@ -5,6 +5,8 @@ BlockRow {
     id: block
 
     required property string plainText
+    // Only set while a search marks something in it.
+    required property string highlightedCode
 
     contentHeight: frame.implicitHeight
 
@@ -13,6 +15,7 @@ BlockRow {
         width: parent.width
         reader: block.reader
         source: block.plainText
+        highlighted: block.highlightedCode
         caption: qsTr("HTML, shown as text")
     }
 }

@@ -10,6 +10,7 @@
 #include "block.h"
 #include "deferredmessage.h"
 #include "imageresolver.h"
+#include "textsearch.h"
 
 // What the view needs to show the images with one source: the backend works
 // it out in the background, so the view never touches the disk or the net.
@@ -103,6 +104,12 @@ public:
     void setHighlightedCode(const QHash<CodeKey, QString> &highlighted);
     void setDiagram(const QString &source, const DiagramInfo &diagram);
 
+    // While a search is on, the text roles mark every match of the query,
+    // and the current match more strongly. Marking happens as a row is read,
+    // so only the rows on screen pay for it.
+    void setSearch(const QString &query, const TextSearch::Match &current);
+    void setCurrentMatch(const TextSearch::Match &current);
+
     // Messages are translated when read, so after a language switch the
     // rows showing one read it again.
     void retranslate();
@@ -120,7 +127,12 @@ signals:
     void countChanged();
 
 private:
-    static QVariantList tableCells(const Block &block);
+    QVariantList tableCells(const Block &block, int row) const;
+    QString markedRichText(const Block &block, int row) const;
+    QString markedCode(const Block &block, int row) const;
+    // The current match's occurrence if it is in this row, else -1.
+    int currentOccurrenceIn(int row) const;
+    void emitSearchChanged(int first, int last);
     // Reports the roles as changed for every row of this type that matches.
     template <typename Matches>
     void emitChanged(BlockType type, Matches matches, const QList<int> &roles);
@@ -129,4 +141,6 @@ private:
     QHash<QString, ImageInfo> m_images;
     QHash<CodeKey, QString> m_highlighted;
     QHash<QString, DiagramInfo> m_diagrams;
+    QString m_searchQuery;
+    TextSearch::Match m_currentMatch;
 };

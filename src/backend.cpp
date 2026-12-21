@@ -6,6 +6,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImageReader>
+#include <QSettings>
+#include <QStandardPaths>
 #include <QtConcurrent/QtConcurrentRun>
 #include <algorithm>
 #include <cmath>
@@ -17,6 +19,7 @@ namespace {
 
 const QStringList markdownSuffixes{"md", "markdown", "mdown", "mkd", "mkdn"};
 const QStringList desktopSchemes{"http", "https", "mailto"};
+const QString outlineOpenKey = QStringLiteral("view/outlineOpen");
 
 // The bytes of a "data:image/...;base64,..." URL.
 QByteArray embeddedBytes(const QUrl &url) {
@@ -67,7 +70,10 @@ QHash<CodeKey, QString> highlightCode(const BlockList &blocks, const QVariantMap
 Backend::Backend(FilePicker *picker, const Locations &locations, QObject *parent)
     : QObject(parent), m_picker(picker), m_urlOpener([](const QUrl &url) { QDesktopServices::openUrl(url); }),
       m_imageCache(locations.imageCache.isEmpty() ? RemoteImageLoader::defaultCacheDirectory() : locations.imageCache),
-      m_mermaid(locations.mermaidCache, locations.mmdc), m_images(m_imageCache) {
+      m_settingsFile(locations.settingsFile), m_mermaid(locations.mermaidCache, locations.mmdc),
+      m_images(m_imageCache) {
+    if (!m_settingsFile.isEmpty())
+        m_outlineOpen = QSettings(m_settingsFile, QSettings::IniFormat).value(outlineOpenKey, false).toBool();
     // One thread runs every load and recoloring in the order they were asked
     // for, and is the only one to use the highlighter.
     m_pool.setMaxThreadCount(1);
@@ -85,6 +91,24 @@ Backend::Backend(FilePicker *picker, const Locations &locations, QObject *parent
             [this](const QString &key, const DeferredMessage &message) { showDiagram(key, {{}, message}); });
     connect(&m_images, &RemoteImageLoader::ready, this, &Backend::showRemoteImage);
     connect(&m_images, &RemoteImageLoader::failed, this, &Backend::failRemoteImage);
+}
+
+QString Backend::defaultSettingsFile() {
+    return QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation) + QStringLiteral("/md-quill.conf");
+}
+
+void Backend::setOutlineOpen(bool open) {
+    if (open == m_outlineOpen)
+        return;
+    m_outlineOpen = open;
+    emit outlineOpenChanged();
+    if (m_settingsFile.isEmpty())
+        return;
+    QSettings settings(m_settingsFile, QSettings::IniFormat);
+    settings.setValue(outlineOpenKey, open);
+    settings.sync();
+    if (settings.status() != QSettings::NoError)
+        qWarning("md-quill: could not save the settings to %s", qPrintable(m_settingsFile));
 }
 
 QString Backend::title() const {
@@ -202,8 +226,10 @@ void Backend::load(bool keepPosition) {
 void Backend::finishLoad(const LoadResult &result, bool keepPosition) {
     if (result.error != Error::None) {
         // A reload that fails keeps what the reader was looking at.
-        if (!keepPosition)
+        if (!keepPosition) {
             m_model.setBlocks({});
+            blocksChanged();
+        }
         m_pendingAnchor.clear();
         setError(result.error, result.detail);
     } else {
@@ -223,6 +249,7 @@ void Backend::finishLoad(const LoadResult &result, bool keepPosition) {
             m_model.updateBlocks(result.blocks);
         else
             m_model.setBlocks(result.blocks);
+        blocksChanged();
         requestDiagrams();
         if (!m_pendingAnchor.isEmpty())
             jumpToAnchor(std::exchange(m_pendingAnchor, QString()));
@@ -230,6 +257,11 @@ void Backend::finishLoad(const LoadResult &result, bool keepPosition) {
     setLoading(false);
     if (std::exchange(m_recolorAfterLoad, false))
         recolorCode();
+}
+
+void Backend::blocksChanged() {
+    m_outline.setBlocks(m_model.blocks());
+    m_search.refresh();
 }
 
 void Backend::recolorCode() {

@@ -60,7 +60,7 @@ Rectangle {
 
         Text {
             id: code
-            text: frame.highlighted !== "" ? frame.highlighted : frame.shownText
+            text: frame.highlighted !== "" ? frame.reader.matchStyle + frame.highlighted : frame.shownText
             textFormat: frame.highlighted !== "" ? Text.RichText : Text.PlainText
             font.family: frame.reader.monoFamily
             font.pixelSize: frame.reader.codeSize
@@ -69,5 +69,12 @@ Rectangle {
             font.features: { "liga": 0, "calt": 0 }
             color: frame.reader.text
         }
+    }
+
+    ScrollHint {
+        flickable: scroller
+        color: frame.reader.codeBackground
+        fadeWidth: Math.round(frame.reader.bodySize * 2.5)
+        bottomInset: horizontalBar.visible ? horizontalBar.height : 0
     }
 }

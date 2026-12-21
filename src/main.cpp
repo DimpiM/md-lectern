@@ -47,7 +47,9 @@ int main(int argc, char *argv[]) {
     Theme theme;
     TextSize textSize;
     PortalFilePicker picker;
-    Backend backend(&picker);
+    Backend::Locations locations;
+    locations.settingsFile = Backend::defaultSettingsFile();
+    Backend backend(&picker, locations);
     backend.setParser(parseMarkdown);
     backend.setPalette(theme.colors());
     QObject::connect(&theme, &Theme::changed, &backend, [&theme, &backend] { backend.setPalette(theme.colors()); });

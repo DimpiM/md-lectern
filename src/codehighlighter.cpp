@@ -1,5 +1,7 @@
 #include "codehighlighter.h"
 
+#include "richtext.h"
+
 #include <KSyntaxHighlighting/AbstractHighlighter>
 #include <KSyntaxHighlighting/Definition>
 #include <KSyntaxHighlighting/Format>
@@ -25,8 +27,6 @@ constexpr double CommentForegroundShare = 0.6;
 constexpr int StyleCount = Theme::Others + 1;
 using StyleTags = std::array<QString, StyleCount>;
 
-const QString PreOpen = QStringLiteral("<pre style=\"margin:0\">");
-const QString PreClose = QStringLiteral("</pre>");
 const QString SpanClose = QStringLiteral("</span>");
 
 // Fence names KSyntaxHighlighting knows neither as a name, an alternative name
@@ -182,8 +182,8 @@ public:
 
     QString render(QStringView source, const KSyntaxHighlighting::Definition &definition) {
         m_out.clear();
-        m_out.reserve(source.size() * 2 + PreOpen.size() + PreClose.size());
-        m_out += PreOpen;
+        m_out.reserve(source.size() * 2 + RichText::preOpenTag.size() + RichText::preCloseTag.size());
+        m_out += RichText::preOpenTag;
         if (definition.isValid())
             setDefinition(definition);
         KSyntaxHighlighting::State state;
@@ -203,7 +203,7 @@ public:
                 state = highlightLine(line, state);
             appendEscaped(m_out, line.mid(m_written));
         }
-        m_out += PreClose;
+        m_out += RichText::preCloseTag;
         return std::move(m_out);
     }
 
