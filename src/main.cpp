@@ -56,6 +56,7 @@ int main(int argc, char *argv[]) {
     backend.setParser(parseMarkdown);
     backend.setPalette(theme.colors());
     QObject::connect(&theme, &Theme::changed, &backend, [&theme, &backend] { backend.setPalette(theme.colors()); });
+    QObject::connect(&app, &QGuiApplication::lastWindowClosed, &backend, &Backend::stopDiagrams);
     QObject::connect(&translator, &Translator::changed, &backend, &Backend::retranslate);
 
     QQmlApplicationEngine engine;

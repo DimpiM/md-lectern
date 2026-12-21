@@ -165,6 +165,18 @@ ApplicationWindow {
         }
     }
 
+    // H and L move the wide diagrams in view sideways, which the keyboard
+    // could not reach otherwise.
+    function scrollSideways(direction) {
+        const rows = blocks.contentItem.children
+        for (let i = 0; i < rows.length; ++i) {
+            const row = rows[i]
+            const inView = row.visible && row.y + row.height > blocks.contentY && row.y < blocks.contentY + blocks.height
+            if (inView && typeof row.scrollSideways === "function")
+                row.scrollSideways(direction)
+        }
+    }
+
     function stickToEnd() {
         blocks.contentY = Math.max(blocks.originY - blocks.topMargin, lastContentY())
     }
@@ -207,6 +219,8 @@ ApplicationWindow {
     }
     Shortcut { sequences: ["Space", "PgDown"]; enabled: !win.typing; onActivated: win.scrollBy(win.pageStep) }
     Shortcut { sequences: ["Shift+Space", "PgUp"]; enabled: !win.typing; onActivated: win.scrollBy(-win.pageStep) }
+    Shortcut { sequence: "H"; enabled: !win.typing; onActivated: win.scrollSideways(-1) }
+    Shortcut { sequence: "L"; enabled: !win.typing; onActivated: win.scrollSideways(1) }
     Shortcut { sequences: ["G", "Home"]; enabled: !win.typing; onActivated: win.jumpTo(false) }
     Shortcut { sequences: ["Shift+G", "End"]; enabled: !win.typing; onActivated: win.jumpTo(true) }
     Shortcut { sequence: "R"; enabled: !win.typing; onActivated: backend.reload() }
@@ -532,6 +546,7 @@ ApplicationWindow {
                     { keys: "K / ↑", action: qsTr("Scroll up") },
                     { keys: "Space / PgDn", action: qsTr("Next page") },
                     { keys: "Shift+Space / PgUp", action: qsTr("Previous page") },
+                    { keys: "H / L · Shift+Wheel", action: qsTr("Move a wide diagram sideways") },
                     { keys: "G / Home", action: qsTr("Go to the top") },
                     { keys: "Shift+G / End", action: qsTr("Go to the end") },
                     { keys: "T", action: qsTr("Show or hide the contents") },

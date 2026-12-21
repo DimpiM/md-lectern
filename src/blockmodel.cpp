@@ -310,6 +310,17 @@ void BlockModel::updateBlocks(const BlockList &blocks) {
         emit dataChanged(index(int(prefix - 1)), index(int(prefix - 1)), {NextKindRole});
     if (oldCount != newCount)
         emit countChanged();
+    forgetUnusedDiagrams();
+}
+
+// Every saved edit of a diagram is a new source; the pictures of the old
+// ones would otherwise pile up while the file is being worked on.
+void BlockModel::forgetUnusedDiagrams() {
+    QSet<QString> sources;
+    for (const Block &block : std::as_const(m_blocks))
+        if (block.type == BlockType::Mermaid)
+            sources.insert(block.plainText);
+    m_diagrams.removeIf([&sources](const auto &entry) { return !sources.contains(entry.key()); });
 }
 
 int BlockModel::currentOccurrenceIn(int row) const {

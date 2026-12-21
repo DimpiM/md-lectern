@@ -1,6 +1,7 @@
 // The whole reader at once: the real parser, the code colors, the Mermaid
 // renderer (with a fake mmdc), the images and the file watcher, in the real
 // window, with the showcase document that holds every block type.
+#include <QColor>
 #include <QDir>
 #include <QFile>
 #include <QQmlApplicationEngine>
@@ -13,6 +14,7 @@
 #include <QTextBlock>
 #include <QTextDocument>
 #include <QtTest>
+#include <algorithm>
 
 #include "backend.h"
 #include "codehighlighter.h"
@@ -221,6 +223,114 @@ private slots:
 
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);
+    }
+
+    // A diagram wider than the column shrinks to fit while its labels stay
+    // readable; one that would get smaller scrolls sideways, also with H
+    // and L.
+    void wideDiagramsFitOrScrollSideways() {
+        QTemporaryDir dir;
+        QVERIFY(writeAtomically(dir.filePath("doc.md"), "```mermaid\nflowchart LR\n  fake:width=800\n```\n\n"
+                                                        "```mermaid\nflowchart LR\n  fake:width=3000\n```\n"));
+        Theme theme(dir.path());
+        TextSize textSize(dir.filePath("shell.toml"), dir.filePath("theme-shell.toml"));
+        Translator translator(dir.filePath("language"));
+        Backend backend(nullptr, locations(dir));
+        backend.setParser(parseMarkdown);
+        backend.setPalette(theme.colors());
+
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("textSize", &textSize);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        window->resize(900, 1000);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        backend.open(dir.filePath("doc.md"));
+
+        auto *list = named(window->contentItem(), "blocks");
+        QVERIFY(list);
+        QList<QQuickItem *> blocks;
+        QTRY_VERIFY((blocks = itemsOfType(list, "MermaidBlock")).size() == 2
+                    && blocks[0]->property("hasDiagram").toBool() && blocks[1]->property("hasDiagram").toBool());
+        std::sort(blocks.begin(), blocks.end(), [](QQuickItem *a, QQuickItem *b) { return a->y() < b->y(); });
+        auto scroller = [](QQuickItem *block) { return itemsOfType(block, "QQuickFlickable").value(0); };
+
+        QQuickItem *fitting = scroller(blocks[0]);
+        QVERIFY(fitting);
+        QVERIFY2(fitting->property("contentWidth").toReal() <= fitting->width(),
+                 qPrintable(QString("%1 > %2").arg(fitting->property("contentWidth").toReal()).arg(fitting->width())));
+        QVERIFY(fitting->property("contentWidth").toReal() > 0.6 * 800);
+        QVERIFY(!fitting->property("interactive").toBool());
+
+        QQuickItem *wide = scroller(blocks[1]);
+        QVERIFY(wide);
+        QCOMPARE(wide->property("contentWidth").toReal(), 0.6 * 3000);
+        QVERIFY(wide->property("interactive").toBool());
+        QCOMPARE(wide->property("contentX").toReal(), 0.0);
+        QTest::keyClick(window, Qt::Key_L);
+        QTRY_VERIFY(wide->property("contentX").toReal() > 0);
+        QTest::keyClick(window, Qt::Key_H);
+        QTRY_COMPARE(wide->property("contentX").toReal(), 0.0);
+    }
+
+    // Flipping through themes asked mmdc for every diagram in every theme,
+    // one after the other; only the current theme's pictures are drawn now.
+    void themeSwitchesDropDiagramsForTheOldTheme() {
+        QTemporaryDir dir;
+        const QString log = dir.filePath("starts.log");
+        qputenv("FAKE_MMDC_LOG", log.toLocal8Bit());
+        QByteArray markdown;
+        constexpr int diagrams = 6;
+        for (int i = 0; i < diagrams; ++i)
+            markdown += QString("```mermaid\nflowchart LR\n  fake:slow %1\n```\n\n").arg(i).toUtf8();
+        QVERIFY(writeAtomically(dir.filePath("doc.md"), markdown));
+        Backend backend(nullptr, locations(dir));
+        backend.setParser(parseMarkdown);
+        backend.open(dir.filePath("doc.md"));
+        BlockModel *model = backend.model();
+        auto starts = [&] { return readFile(log).count("start"); };
+        QTRY_COMPARE(model->rowCount(), diagrams);
+        QTRY_COMPARE(starts(), 2);
+
+        for (const char *background : {"#ffffff", "#000000"})
+            backend.setPalette({{"background", QColor(background)}});
+        auto shown = [&] {
+            for (int row = 0; row < diagrams; ++row)
+                if (!model->data(model->index(row), BlockModel::DiagramUrlRole).toString().contains(".svg"))
+                    return false;
+            return true;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(shown(), 10000);
+        QTest::qWait(500);
+        // At most the two that ran for each old theme, which were stopped;
+        // nothing else of theirs started. All of them would be 3 × 6.
+        QVERIFY2(starts() <= 2 + 2 + diagrams, qPrintable(QString::number(starts())));
+        qunsetenv("FAKE_MMDC_LOG");
+    }
+
+    // Each saved edit of a diagram is a new source, and its picture is only
+    // kept while the document still has it.
+    void editedDiagramsDoNotPileUp() {
+        QTemporaryDir dir;
+        Backend backend(nullptr, locations(dir));
+        backend.setParser(parseMarkdown);
+        BlockModel *model = backend.model();
+        for (int edit = 0; edit < 3; ++edit) {
+            QVERIFY(writeAtomically(dir.filePath("doc.md"),
+                                    QString("```mermaid\nflowchart LR\n  A%1 --> B\n```\n").arg(edit).toUtf8()));
+            backend.open(dir.filePath("doc.md"));
+            QTRY_VERIFY(model->rowCount() == 1
+                        && model->data(model->index(0), BlockModel::PlainTextRole).toString().contains(QString("A%1").arg(edit))
+                        && !model->data(model->index(0), BlockModel::DiagramUrlRole).toUrl().isEmpty());
+        }
+        QCOMPARE(model->diagrams().size(), 1);
     }
 
     // A message shown before a language switch is shown in the new language

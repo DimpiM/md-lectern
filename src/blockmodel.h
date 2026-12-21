@@ -2,6 +2,7 @@
 
 #include <QAbstractListModel>
 #include <QHash>
+#include <QSet>
 #include <QSize>
 #include <QString>
 #include <QUrl>
@@ -99,6 +100,7 @@ public:
     void setImages(const QHash<QString, ImageInfo> &images);
     void setImage(const QString &source, const ImageInfo &image);
     const QHash<QString, ImageInfo> &images() const { return m_images; }
+    const QHash<QString, DiagramInfo> &diagrams() const { return m_diagrams; }
 
     // Code blocks' rich text; a block not in it shows its source uncolored.
     void setHighlightedCode(const QHash<CodeKey, QString> &highlighted);
@@ -133,6 +135,7 @@ private:
     // The current match's occurrence if it is in this row, else -1.
     int currentOccurrenceIn(int row) const;
     void emitSearchChanged(int first, int last);
+    void forgetUnusedDiagrams();
     // Reports the roles as changed for every row of this type that matches.
     template <typename Matches>
     void emitChanged(BlockType type, Matches matches, const QList<int> &roles);
