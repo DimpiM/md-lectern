@@ -7,6 +7,7 @@
 #include <QObject>
 
 #include "codehighlighter.h"
+#include "diskcache.h"
 #include "filewatcher.h"
 #include "regularfile.h"
 #include "remoteimageloader.h"
@@ -121,8 +122,10 @@ QHash<QString, ImageInfo> DocumentLoader::describeImages(const BlockList &blocks
         case ImageLocation::Kind::Remote:
             // Fetched before, so it shows without asking the net again.
             image.shownUrl = RemoteImageLoader::cachedFileIn(imageCache, image.location.url);
-            if (!image.shownUrl.isEmpty())
+            if (!image.shownUrl.isEmpty()) {
+                DiskCache::markUsed(image.shownUrl.toLocalFile());
                 image.size = fileImageSize(image.shownUrl);
+            }
             break;
         case ImageLocation::Kind::Invalid:
             break;

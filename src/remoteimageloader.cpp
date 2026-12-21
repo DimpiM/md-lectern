@@ -1,5 +1,7 @@
 #include "remoteimageloader.h"
 
+#include "diskcache.h"
+
 #include <QCryptographicHash>
 #include <QDir>
 #include <QEventLoopLocker>
@@ -15,6 +17,9 @@ namespace {
 constexpr int MaximumRedirects = 5;
 constexpr qint64 BytesPerMegabyte = 1024 * 1024;
 const QString FallbackExtension = QStringLiteral("image");
+// An image comes back only through a click, so one is kept for longer than a
+// diagram, which is redrawn on its own.
+const DiskCache::Limits CACHE_LIMITS{200 * BytesPerMegabyte, std::chrono::hours(90 * 24)};
 
 // The file name extension for each image type a server may send. A type not
 // listed is still saved, under FallbackExtension, and Qt's image readers tell
@@ -93,7 +98,9 @@ struct RemoteImageLoader::Download {
 };
 
 RemoteImageLoader::RemoteImageLoader(const QString &cacheDirectory, QObject *parent)
-    : QObject(parent), m_cacheDirectory(cacheDirectory.isEmpty() ? defaultCacheDirectory() : cacheDirectory) {}
+    : QObject(parent), m_cacheDirectory(cacheDirectory.isEmpty() ? defaultCacheDirectory() : cacheDirectory) {
+    DiskCache::pruneInBackground(m_cacheDirectory, CACHE_LIMITS);
+}
 
 // Aborting a reply emits finished() at once; disconnected first, it can't
 // reach a loader that is half destroyed. Each unfinished file is discarded.
@@ -163,6 +170,7 @@ void RemoteImageLoader::load(const QUrl &url) {
     }
     const QUrl cached = cachedFile(url);
     if (!cached.isEmpty()) {
+        DiskCache::markUsed(cached.toLocalFile());
         emit ready(url, cached);
         return;
     }

@@ -38,6 +38,7 @@ memory, so resizing the window only re-wraps the text, and the memory goes back 
 | `K` / `↑` | Scroll up |
 | `Space` / `Page Down` | Next page |
 | `Shift+Space` / `Page Up` | Previous page |
+| `H` / `L`, `Shift`+wheel | Move a wide diagram sideways |
 | `G` / `Home` | Go to the top |
 | `Shift+G` / `End` | Go to the end |
 | `T` | Show or hide the table of contents |
@@ -81,7 +82,9 @@ printf 'flowchart LR\n  A --> B\n' | mmdc -i - -o /tmp/test.svg -t default -p ~/
 ```
 
 Diagrams are cached in `~/.cache/md-quill/mermaid/`, pictures from the internet in
-`~/.cache/md-quill/images/`.
+`~/.cache/md-quill/images/`. At each start, files unused for 30 days (diagrams) or 90 days
+(pictures) are removed, and the least recently used ones once a folder grows past 50 MB or
+200 MB.
 
 Whether the table of contents is open is remembered in `~/.config/md-quill/md-quill.conf`.
 

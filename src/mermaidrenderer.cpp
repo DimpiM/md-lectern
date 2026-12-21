@@ -1,9 +1,13 @@
 #include "mermaidrenderer.h"
 
+#include "diskcache.h"
+#include "processtree.h"
+
 #include <QColor>
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QEventLoopLocker>
 #include <QFileInfo>
 #include <QJsonDocument>
@@ -14,6 +18,8 @@
 #include <QStandardPaths>
 #include <QTimer>
 #include <algorithm>
+#include <cerrno>
+#include <signal.h>
 
 namespace {
 
@@ -21,9 +27,12 @@ namespace {
 // otherwise start a dozen browsers at once.
 constexpr int MAX_RUNNING_PROCESSES = 2;
 constexpr int DEFAULT_TIMEOUT_MS = 20000;
-// After a polite SIGTERM, which lets puppeteer close its Chromium, mmdc gets
-// this long before it is killed outright.
+// After a polite SIGTERM, which lets puppeteer close its Chromium and delete
+// its profile folder, mmdc gets this long before it is killed outright.
 constexpr int KILL_GRACE_MS = 2000;
+// Every palette and every saved edit of a diagram is a file of its own, about
+// 25 KB, so the folder would only ever grow.
+const DiskCache::Limits CACHE_LIMITS{50 * 1024 * 1024, std::chrono::hours(30 * 24)};
 constexpr int MAX_ERROR_CHARACTERS = 600;
 constexpr int MAX_ERROR_LINES = 8;
 // Set in the config as Mermaid's font size, so em offsets in its SVG can be
@@ -31,7 +40,7 @@ constexpr int MAX_ERROR_LINES = 8;
 constexpr double FONT_SIZE_PX = 16;
 // Part of every cache key: raise it when the config or the command line
 // changes what an SVG looks like, so old ones are not reused.
-const char RENDER_FORMAT_VERSION[] = "4";
+const char RENDER_FORMAT_VERSION[] = "5";
 const char INSTALL_COMMAND[] = "PUPPETEER_SKIP_DOWNLOAD=1 npm install -g --prefix ~/.local @mermaid-js/mermaid-cli";
 
 QString colorName(const QVariantMap &palette, const QString &name, const QString &fallback) {
@@ -39,6 +48,14 @@ QString colorName(const QVariantMap &palette, const QString &name, const QString
     if (color.isValid())
         return color.name();
     return fallback.startsWith('#') ? fallback : colorName(palette, fallback, "#888888");
+}
+
+// SIGKILL to the process group of mmdc and to everything it started, which
+// takes Chromium down even though puppeteer moved it to a session of its own.
+void killProcessTree(qint64 groupLeader, const QList<ProcessTree::Process> &descendants) {
+    ProcessTree::signalAll(descendants, SIGKILL);
+    if (::kill(pid_t(-groupLeader), SIGKILL) != 0 && errno != ESRCH)
+        qWarning("MermaidRenderer: cannot kill process group %lld: %s", groupLeader, strerror(errno));
 }
 
 } // namespace
@@ -50,8 +67,13 @@ struct MermaidRenderer::Job {
     QProcess *process = nullptr;
     QTimer *timer = nullptr;
     // Closing the last window would otherwise quit under a running mmdc and
-    // leave its Chromium behind; the app stays up until the job is over.
-    QEventLoopLocker keepAppRunning;
+    // leave its Chromium behind; the app stays up until the process is over.
+    // A job still waiting for its turn doesn't hold the app.
+    std::unique_ptr<QEventLoopLocker> keepAppRunning;
+    // What mmdc had started when it was asked to stop, to clean up after it.
+    QList<ProcessTree::Process> descendants;
+    qint64 pid = 0;
+    bool stopping = false;
     bool reported = false;
 };
 
@@ -69,16 +91,28 @@ MermaidRenderer::MermaidRenderer(const QString &cacheDirectory, const QString &m
         if (!m_chromium.isEmpty())
             break;
     }
+    DiskCache::pruneInBackground(m_cacheDirectory, CACHE_LIMITS);
 }
 
+// Quitting must not leave a Chromium behind, so every running mmdc gets its
+// polite stop and a short wait, and what is left is killed.
 MermaidRenderer::~MermaidRenderer() {
-    // The processes outlive m_jobs by a moment (QObject deletes its children
-    // last), so they must not call back into the jobs.
+    QList<std::shared_ptr<Job>> running;
     for (const auto &job : m_jobs) {
-        if (job->process) {
-            job->process->disconnect(this);
-            job->process->kill();
-        }
+        if (!job->process)
+            continue;
+        // The processes outlive m_jobs by a moment (QObject deletes its
+        // children last), so they must not call back into the jobs.
+        job->process->disconnect(this);
+        stopJob(job.get());
+        running.append(job);
+    }
+    QElapsedTimer waited;
+    waited.start();
+    for (const auto &job : running) {
+        job->process->waitForFinished(int(std::max<qint64>(0, KILL_GRACE_MS - waited.elapsed())));
+        killProcessTree(job->pid, job->descendants + ProcessTree::descendantsOf(job->pid));
+        job->process->waitForFinished();
     }
 }
 
@@ -122,8 +156,10 @@ QString MermaidRenderer::svgPath(const QString &key) const {
 QString MermaidRenderer::request(const QString &source, const QVariantMap &palette) {
     const QString diagramKey = key(source, palette);
     const QString path = svgPath(diagramKey);
-    if (!m_mmdc.isEmpty() && QFileInfo::exists(path))
+    if (!m_mmdc.isEmpty() && QFileInfo::exists(path)) {
+        DiskCache::markUsed(path);
         return path;
+    }
 
     if (m_mmdc.isEmpty()) {
         reportFailure(diagramKey, [] {
@@ -154,6 +190,46 @@ QString MermaidRenderer::request(const QString &source, const QVariantMap &palet
     m_jobs.append(job);
     startNextJobs();
     return {};
+}
+
+void MermaidRenderer::prioritize(const QString &key) {
+    const auto waiting = std::find_if(m_jobs.begin(), m_jobs.end(), [&key](const std::shared_ptr<Job> &job) {
+        return job->key == key && !job->process && !job->reported;
+    });
+    if (waiting == m_jobs.end())
+        return;
+    const std::shared_ptr<Job> job = *waiting;
+    m_jobs.erase(waiting);
+    m_jobs.prepend(job);
+}
+
+void MermaidRenderer::keepOnly(const QSet<QString> &keys) {
+    m_rejected.removeIf([&keys](const auto &entry) { return !keys.contains(entry.key()); });
+    dropJobs([&keys](const Job &job) { return !keys.contains(job.key); });
+}
+
+void MermaidRenderer::cancelAll() {
+    dropJobs([](const Job &) { return true; });
+}
+
+// A waiting job just goes; a running one is stopped and goes once its
+// process has ended, without a word to the caller.
+void MermaidRenderer::dropJobs(const std::function<bool(const Job &job)> &unwanted) {
+    m_jobs.removeIf([&unwanted](const std::shared_ptr<Job> &job) { return !job->process && unwanted(*job); });
+    // Copied, because a job that ends at once leaves m_jobs while it is
+    // being stopped.
+    const QList<std::shared_ptr<Job>> running = m_jobs;
+    for (const auto &job : running) {
+        if (job->process && unwanted(*job)) {
+            job->reported = true;
+            stopJob(job.get());
+        }
+    }
+}
+
+int MermaidRenderer::waitingCount() const {
+    return int(std::count_if(m_jobs.begin(), m_jobs.end(),
+                             [](const std::shared_ptr<Job> &job) { return !job->process && !job->reported; }));
 }
 
 int MermaidRenderer::runningCount() const {
@@ -214,6 +290,10 @@ void MermaidRenderer::startJob(Job *job) {
     }
 
     job->process = new QProcess(this);
+    // A session of its own makes mmdc and the helpers it runs one process
+    // group, which a stop signals as a whole.
+    job->process->setUnixProcessParameters(QProcess::UnixProcessFlag::CreateNewSession);
+    job->keepAppRunning = std::make_unique<QEventLoopLocker>();
     job->timer = new QTimer(this);
     job->timer->setSingleShot(true);
     connect(job->timer, &QTimer::timeout, this, [this, job] { timeOutJob(job); });
@@ -233,12 +313,17 @@ void MermaidRenderer::startJob(Job *job) {
     job->process->start(m_mmdc, arguments);
     if (job->reported)
         return;
+    job->pid = job->process->processId();
     job->process->write(job->source.toUtf8());
     job->process->closeWriteChannel();
     job->timer->start(m_timeoutMs);
 }
 
 void MermaidRenderer::finishJob(Job *job, int exitCode, bool crashed) {
+    // mmdc ended, but what it started may live on: a Chromium whose mmdc
+    // died before it could close it.
+    if (job->stopping)
+        killProcessTree(job->pid, job->descendants);
     if (!job->reported) {
         job->reported = true;
         const QByteArray output = job->process->readAllStandardOutput();
@@ -269,8 +354,24 @@ void MermaidRenderer::timeOutJob(Job *job) {
         return tr("The diagram took longer than %Ln seconds and was stopped.", "", seconds);
     });
     job->reported = true;
-    job->process->terminate();
-    QTimer::singleShot(KILL_GRACE_MS, job->process, &QProcess::kill);
+    stopJob(job);
+}
+
+// SIGTERM to the whole group: puppeteer then closes its Chromium itself.
+// SIGKILL would leave that Chromium running for good, so it only follows
+// when mmdc hasn't ended after the grace time, and then hits everything mmdc
+// started as well.
+void MermaidRenderer::stopJob(Job *job) {
+    if (job->stopping || job->pid <= 0)
+        return;
+    job->stopping = true;
+    job->timer->stop();
+    job->descendants = ProcessTree::descendantsOf(job->pid);
+    if (::kill(pid_t(-job->pid), SIGTERM) != 0 && errno != ESRCH)
+        qWarning("MermaidRenderer: cannot stop process group %lld: %s", job->pid, strerror(errno));
+    QTimer::singleShot(KILL_GRACE_MS, job->process, [pid = job->pid, descendants = job->descendants] {
+        killProcessTree(pid, descendants + ProcessTree::descendantsOf(pid));
+    });
 }
 
 // Always queued, so a caller gets the answer after request() returns, the
@@ -428,7 +529,48 @@ QByteArray MermaidRenderer::adaptForQtSvg(const QByteArray &svg) {
         copiedUpTo = text.capturedEnd();
     }
     adapted += QStringView(source).mid(copiedUpTo);
-    return colorSequenceActors(adapted).toUtf8();
+    return colorSequenceActors(placeTextBaselines(adapted)).toUtf8();
+}
+
+// Qt's SVG renderer places a <text> by its y alone: it ignores dy, and
+// dominant-baseline, with which Mermaid centers a label on its y. A sequence
+// diagram's messages floated a line above their arrows. Both are written into
+// y instead, in pixels.
+QString MermaidRenderer::placeTextBaselines(QString svg) {
+    static const QRegularExpression textTag("<text\\b([^>]*)>");
+    static const QRegularExpression yAttribute("\\sy=\"(-?[0-9.]+)\"");
+    static const QRegularExpression dyAttribute("\\sdy=\"(-?[0-9.]+)(em|px)?\"");
+    static const QRegularExpression centered("\\s(?:dominant|alignment)-baseline=\"(?:middle|central)\"");
+    static const QRegularExpression fontSize("font-size:\\s*([0-9.]+)px");
+    // How far below the middle of a line its baseline lies, as Chromium
+    // places it for Mermaid's fonts.
+    constexpr double centralShiftEm = 0.35;
+
+    QString adapted;
+    qsizetype copiedUpTo = 0;
+    for (auto tags = textTag.globalMatch(svg); tags.hasNext();) {
+        const QRegularExpressionMatch tag = tags.next();
+        QString attributes = tag.captured(1);
+        const QRegularExpressionMatch y = yAttribute.match(attributes);
+        const QRegularExpressionMatch dy = dyAttribute.match(attributes);
+        const bool isCentered = attributes.contains(centered);
+        if (!y.hasMatch() || (!dy.hasMatch() && !isCentered))
+            continue;
+        const QRegularExpressionMatch size = fontSize.match(attributes);
+        const double em = size.hasMatch() ? size.captured(1).toDouble() : FONT_SIZE_PX;
+        double baseline = y.captured(1).toDouble();
+        if (dy.hasMatch())
+            baseline += dy.captured(1).toDouble() * (dy.captured(2) == "px" ? 1 : em);
+        if (isCentered)
+            baseline += centralShiftEm * em;
+        attributes.replace(y.capturedStart(), y.capturedLength(), QString(" y=\"%1\"").arg(baseline));
+        attributes.remove(dyAttribute).remove(centered);
+        adapted += QStringView(svg).mid(copiedUpTo, tag.capturedStart() - copiedUpTo);
+        adapted += "<text" + attributes + ">";
+        copiedUpTo = tag.capturedEnd();
+    }
+    adapted += QStringView(svg).mid(copiedUpTo);
+    return adapted;
 }
 
 // Sequence diagrams draw their actors' boxes with fixed fill and stroke
@@ -436,29 +578,18 @@ QByteArray MermaidRenderer::adaptForQtSvg(const QByteArray &svg) {
 // way to the theme's style sheet. Qt lets attributes win over the style sheet
 // and doesn't apply these rules, which left light boxes with black names on a
 // dark theme. The style sheet's colors are written into the attributes
-// instead. The names are centered with dominant-baseline, which Qt ignores,
-// so they move down by the part of a line that centering would have.
+// instead.
 QString MermaidRenderer::colorSequenceActors(QString svg) {
     static const QRegularExpression boxRule("\\.actor\\{stroke:([^;}]+);fill:([^;}]+)");
     static const QRegularExpression nameRule("text\\.actor(?:&gt;|>)tspan\\{fill:([^;}]+)");
     static const QRegularExpression box("<rect([^>]*?) fill=\"[^\"]*\" stroke=\"[^\"]*\"([^>]*class=\"actor[ \"])");
-    static const QRegularExpression name("<text x=\"([^\"]*)\" y=\"(-?[0-9.]+)\" dominant-baseline=\"central\"([^>]*class=\"actor[ \"])");
-    constexpr double centralShift = 0.35 * FONT_SIZE_PX;
+    static const QRegularExpression name("<text( x=\"[^\"]*\" y=\"[^\"]*\")([^>]*class=\"actor[ \"])");
 
     const QRegularExpressionMatch boxColors = boxRule.match(svg);
     if (boxColors.hasMatch())
         svg.replace(box, QString("<rect\\1 fill=\"%1\" stroke=\"%2\"\\2").arg(boxColors.captured(2), boxColors.captured(1)));
     const QString nameColor = nameRule.match(svg).captured(1);
-    QString adapted;
-    qsizetype copiedUpTo = 0;
-    for (auto names = name.globalMatch(svg); names.hasNext();) {
-        const QRegularExpressionMatch match = names.next();
-        adapted += QStringView(svg).mid(copiedUpTo, match.capturedStart() - copiedUpTo);
-        adapted += QString("<text x=\"%1\" y=\"%2\"%3%4")
-                       .arg(match.captured(1), QString::number(match.captured(2).toDouble() + centralShift),
-                            nameColor.isEmpty() ? QString() : QString(" fill=\"%1\"").arg(nameColor), match.captured(3));
-        copiedUpTo = match.capturedEnd();
-    }
-    adapted += QStringView(svg).mid(copiedUpTo);
-    return adapted;
+    if (!nameColor.isEmpty())
+        svg.replace(name, QString("<text\\1 fill=\"%1\"\\2").arg(nameColor));
+    return svg;
 }

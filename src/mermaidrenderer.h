@@ -4,9 +4,11 @@
 #include <QHash>
 #include <QList>
 #include <QObject>
+#include <QSet>
 #include <QString>
 #include <QTemporaryDir>
 #include <QVariantMap>
+#include <functional>
 #include <memory>
 
 #include "deferredmessage.h"
@@ -42,14 +44,26 @@ public:
     // How long one diagram may take before its mmdc is stopped.
     void setTimeout(int milliseconds) { m_timeoutMs = milliseconds; }
 
-    // Processes running now; the rest wait their turn.
+    // Moves a waiting diagram to the front of the queue, for one the
+    // reader can see.
+    void prioritize(const QString &key);
+    // Forgets every diagram but these: one that waits is dropped, one being
+    // drawn is stopped. Neither reports anything.
+    void keepOnly(const QSet<QString> &keys);
+    // The same for all of them, once the window is gone.
+    void cancelAll();
+
+    // Processes running now, stopping ones included; the rest wait their turn.
     int runningCount() const;
+    // Diagrams waiting for a process, in the order they will get one.
+    int waitingCount() const;
 
     // Pure helpers, public so the tests can check them without a process.
     static QByteArray mermaidConfig(const QVariantMap &palette);
     static QString cacheKey(const QString &source, const QVariantMap &palette, const QString &version);
     static QString shortenError(const QByteArray &mmdcOutput);
     static QByteArray adaptForQtSvg(const QByteArray &svg);
+    static QString placeTextBaselines(QString svg);
     static QString colorSequenceActors(QString svg);
 
 signals:
@@ -67,6 +81,8 @@ private:
     void startJob(Job *job);
     void finishJob(Job *job, int exitCode, bool crashed);
     void timeOutJob(Job *job);
+    void stopJob(Job *job);
+    void dropJobs(const std::function<bool(const Job &job)> &unwanted);
     void reportFailure(const QString &key, const DeferredMessage &message);
     static DeferredMessage drawingFailed(const QString &reason);
     void removeJob(Job *job);

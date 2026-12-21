@@ -1,5 +1,8 @@
 #include "mermaidrenderer.h"
 
+#include "diskcache.h"
+#include "processtree.h"
+
 #include <QColor>
 #include <QFile>
 #include <QFileInfo>
@@ -19,6 +22,15 @@ QVariantMap darkPalette() {
             {"selection", QColor("#2a2a2a")},  {"muted", QColor("#333333")},      {"blue", QColor("#7aa2f7")}};
 }
 
+// Gone, or a zombie its parent has yet to collect: either way not running.
+bool isRunning(qint64 pid) {
+    QFile stat(QString("/proc/%1/stat").arg(pid));
+    if (!stat.open(QIODevice::ReadOnly))
+        return false;
+    const QByteArray line = stat.readAll();
+    return !line.mid(line.lastIndexOf(')') + 2).startsWith('Z');
+}
+
 QVariantMap lightPalette() {
     return {{"background", QColor("#eff1f5")}, {"foreground", QColor("#4c4f69")}, {"accent", QColor("#1e66f5")}};
 }
@@ -34,6 +46,17 @@ class MermaidTests : public QObject {
     QString cache() const { return m_folder.filePath("cache"); }
     QString fakeMmdc() const { return QFINDTESTDATA("fake-mmdc"); }
 
+    // The pids of the helpers a fake:family mmdc started, once both run.
+    QList<qint64> family() const {
+        QFile file(m_folder.filePath("family"));
+        if (!file.open(QIODevice::ReadOnly))
+            return {};
+        QList<qint64> pids;
+        for (const QByteArray &pid : file.readAll().trimmed().split(' '))
+            pids << pid.toLongLong();
+        return pids;
+    }
+
     int starts() const {
         QFile file(m_log);
         return file.open(QIODevice::ReadOnly) ? file.readAll().count("start") : 0;
@@ -46,6 +69,8 @@ private slots:
         m_log = m_folder.filePath("starts.log");
         QFile::remove(m_log);
         qputenv("FAKE_MMDC_LOG", m_log.toLocal8Bit());
+        QFile::remove(m_folder.filePath("family"));
+        qputenv("FAKE_MMDC_FAMILY", m_folder.filePath("family").toLocal8Bit());
     }
 
     void configCarriesThePalette() {
@@ -114,11 +139,28 @@ private slots:
                             + "<rect x=\"0\" fill=\"#eaeaea\" stroke=\"#666\" width=\"150\" class=\"actor actor-top\"/>"
                               "<text x=\"75\" y=\"32.5\" dominant-baseline=\"central\" class=\"actor actor-box\"><tspan>A</tspan></text>"
                               "<rect fill=\"#123456\" stroke=\"#654321\" class=\"note\"/>";
-        QCOMPARE(MermaidRenderer::colorSequenceActors(svg),
-                 style
-                     + "<rect x=\"0\" fill=\"#2a2a2a\" stroke=\"#e68e0d\" width=\"150\" class=\"actor actor-top\"/>"
-                       "<text x=\"75\" y=\"38.1\" fill=\"#bebebe\" class=\"actor actor-box\"><tspan>A</tspan></text>"
-                       "<rect fill=\"#123456\" stroke=\"#654321\" class=\"note\"/>");
+        QCOMPARE(MermaidRenderer::adaptForQtSvg(svg.toUtf8()),
+                 (style
+                  + "<rect x=\"0\" fill=\"#2a2a2a\" stroke=\"#e68e0d\" width=\"150\" class=\"actor actor-top\"/>"
+                    "<text x=\"75\" y=\"38.1\" fill=\"#bebebe\" class=\"actor actor-box\"><tspan>A</tspan></text>"
+                    "<rect fill=\"#123456\" stroke=\"#654321\" class=\"note\"/>")
+                     .toUtf8());
+    }
+
+    // A sequence diagram's message sits one line below its y and is centered
+    // on it there; Qt only reads y.
+    void centeredAndShiftedTextGetsItsBaselineInY() {
+        const QString message =
+            "<text x=\"174\" y=\"80\" text-anchor=\"middle\" dominant-baseline=\"middle\" "
+            "alignment-baseline=\"middle\" class=\"messageText\" dy=\"1em\" style=\"font-size: 20px;\">Open</text>";
+        QCOMPARE(MermaidRenderer::placeTextBaselines(message),
+                 QString("<text x=\"174\" y=\"107\" text-anchor=\"middle\" class=\"messageText\" "
+                         "style=\"font-size: 20px;\">Open</text>"));
+        // Without a font size of its own, Mermaid's size from the config.
+        QCOMPARE(MermaidRenderer::placeTextBaselines("<text y=\"10\" dy=\"-4px\">a</text>"),
+                 QString("<text y=\"6\">a</text>"));
+        const QString plain = "<text x=\"1\" y=\"2\" class=\"label\">b</text><tspan dy=\"1em\">c</tspan>";
+        QCOMPARE(MermaidRenderer::placeTextBaselines(plain), plain);
     }
 
     void rendersOnceThenAnswersFromTheCache() {
@@ -221,6 +263,166 @@ private slots:
         QVERIFY2(failed.first().at(1).value<DeferredMessage>()().contains("stopped"), qPrintable(failed.first().at(1).value<DeferredMessage>()()));
         QTRY_COMPARE_WITH_TIMEOUT(renderer.runningCount(), 0, RENDER_WAIT_MS);
         QCOMPARE(failed.size(), 1);
+    }
+
+    // A SIGKILL to mmdc left its Chromium running for good, in a session of
+    // its own. Gone with the renderer, as when the app quits, must be
+    // everything mmdc started.
+    void quittingLeavesNoProcessBehind() {
+        qint64 mmdc = 0;
+        {
+            MermaidRenderer renderer(cache(), fakeMmdc());
+            renderer.request("graph TD; fake:family", darkPalette());
+            QTRY_COMPARE_WITH_TIMEOUT(family().size(), 2, RENDER_WAIT_MS);
+            const QList<ProcessTree::Process> children = ProcessTree::descendantsOf(QCoreApplication::applicationPid());
+            QVERIFY(!children.isEmpty());
+            mmdc = children.first().pid;
+            for (const qint64 pid : family())
+                QVERIFY(isRunning(pid));
+        }
+        QVERIFY(!isRunning(mmdc));
+        for (const qint64 pid : family())
+            QTRY_VERIFY2_WITH_TIMEOUT(!isRunning(pid), qPrintable(QString("pid %1 still runs").arg(pid)), 1000);
+    }
+
+    void timeOutStopsEverythingMmdcStarted() {
+        MermaidRenderer renderer(cache(), fakeMmdc());
+        renderer.setTimeout(300);
+        QSignalSpy failed(&renderer, &MermaidRenderer::failed);
+        renderer.request("graph TD; fake:family", darkPalette());
+        QVERIFY(failed.wait(RENDER_WAIT_MS));
+        QTRY_COMPARE_WITH_TIMEOUT(renderer.runningCount(), 0, RENDER_WAIT_MS);
+        QCOMPARE(family().size(), 2);
+        for (const qint64 pid : family())
+            QTRY_VERIFY_WITH_TIMEOUT(!isRunning(pid), 1000);
+    }
+
+    // An mmdc that ignores the polite stop is killed after the grace time.
+    void stubbornMmdcIsKilled() {
+        MermaidRenderer renderer(cache(), fakeMmdc());
+        QSignalSpy failed(&renderer, &MermaidRenderer::failed);
+        renderer.request("graph TD; fake:stubborn", darkPalette());
+        QTRY_COMPARE(starts(), 1);
+        renderer.cancelAll();
+        QCOMPARE(renderer.runningCount(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(renderer.runningCount(), 0, RENDER_WAIT_MS);
+        QCOMPARE(failed.size(), 0);
+    }
+
+    // Closing the window: the queue is dropped, the running ones stop at
+    // once, and nobody hears about any of them.
+    void cancelAllDropsTheQueueAndStopsTheRest() {
+        MermaidRenderer renderer(cache(), fakeMmdc());
+        QSignalSpy ready(&renderer, &MermaidRenderer::ready);
+        QSignalSpy failed(&renderer, &MermaidRenderer::failed);
+        for (int i = 0; i < 6; ++i)
+            renderer.request(QString("graph TD; fake:hang %1").arg(i), darkPalette());
+        QCOMPARE(renderer.runningCount(), 2);
+        QCOMPARE(renderer.waitingCount(), 4);
+        QTRY_COMPARE(starts(), 2);
+        renderer.cancelAll();
+        QCOMPARE(renderer.waitingCount(), 0);
+        QTRY_COMPARE_WITH_TIMEOUT(renderer.runningCount(), 0, 1500);
+        QTest::qWait(100);
+        QCOMPARE(starts(), 2);
+        QCOMPARE(ready.size() + failed.size(), 0);
+    }
+
+    // A theme switch or another document: the diagrams no longer wanted
+    // don't hold up the ones that are.
+    void keepOnlyForgetsWhatIsNoLongerWanted() {
+        MermaidRenderer renderer(cache(), fakeMmdc());
+        QSignalSpy ready(&renderer, &MermaidRenderer::ready);
+        QStringList keys;
+        for (int i = 0; i < 5; ++i) {
+            const QString source = QString("graph TD; fake:slow %1").arg(i);
+            keys << renderer.key(source, darkPalette());
+            renderer.request(source, darkPalette());
+        }
+        QTRY_COMPARE(starts(), 2);
+        renderer.keepOnly({keys[0], keys[4]});
+        QCOMPARE(renderer.waitingCount(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(renderer.runningCount() + renderer.waitingCount(), 0, RENDER_WAIT_MS);
+        QStringList readyKeys;
+        for (const QList<QVariant> &signal : ready)
+            readyKeys << signal.at(0).toString();
+        QCOMPARE(readyKeys, QStringList({keys[0], keys[4]}));
+        QCOMPARE(starts(), 3);
+    }
+
+    void prioritizeDrawsADiagramInViewFirst() {
+        MermaidRenderer renderer(cache(), fakeMmdc());
+        QSignalSpy ready(&renderer, &MermaidRenderer::ready);
+        QStringList keys;
+        for (int i = 0; i < 5; ++i) {
+            const QString source = QString("graph TD; fake:slow %1").arg(i);
+            keys << renderer.key(source, darkPalette());
+            renderer.request(source, darkPalette());
+        }
+        renderer.prioritize(keys[4]);
+        // Two at a time: 0 and 1 first, then 4 with 2, and 3 last.
+        QTRY_VERIFY_WITH_TIMEOUT(ready.size() >= 4, RENDER_WAIT_MS);
+        QStringList firstFour;
+        for (const QList<QVariant> &signal : ready.mid(0, 4))
+            firstFour << signal.at(0).toString();
+        QVERIFY2(firstFour.contains(keys[4]) && !firstFour.contains(keys[3]), qPrintable(firstFour.join(' ')));
+    }
+
+    // A cache hit counts as a use, so the diagrams still read stay longest.
+    void cacheHitMarksTheFileAsUsed() {
+        MermaidRenderer renderer(cache(), fakeMmdc());
+        QSignalSpy ready(&renderer, &MermaidRenderer::ready);
+        renderer.request("graph TD; A-->B", darkPalette());
+        QVERIFY(ready.wait(RENDER_WAIT_MS));
+        const QString path = ready.first().at(1).toString();
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadWrite));
+        const QDateTime longAgo = QDateTime::currentDateTimeUtc().addDays(-100);
+        QVERIFY(file.setFileTime(longAgo, QFileDevice::FileModificationTime));
+        file.close();
+        QCOMPARE(renderer.request("graph TD; A-->B", darkPalette()), path);
+        QVERIFY(QFileInfo(path).lastModified() > longAgo.addDays(99));
+    }
+
+    void cacheDropsOldFilesThenTheLeastRecentlyUsed() {
+        const QDateTime now = QDateTime::currentDateTimeUtc();
+        const DiskCache::Limits limits{100, std::chrono::hours(24)};
+        const QList<DiskCache::Entry> entries{
+            {"fresh", 40, now.addSecs(-60)},
+            {"stale", 1, now.addDays(-2)},
+            {"older", 40, now.addSecs(-3600)},
+            {"oldest", 40, now.addSecs(-7200)},
+        };
+        QCOMPARE(DiskCache::entriesToRemove(entries, limits, now), QList<QString>({"stale", "oldest"}));
+        QCOMPARE(DiskCache::entriesToRemove(entries.mid(0, 1), limits, now), QList<QString>());
+
+        QDir().mkpath(cache());
+        for (const DiskCache::Entry &entry : entries) {
+            QFile file(cache() + "/" + entry.path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write(QByteArray(entry.bytes, 'x')), entry.bytes);
+            // Written out first, or closing the file would make it new again.
+            QVERIFY(file.flush());
+            QVERIFY(file.setFileTime(entry.lastUsed, QFileDevice::FileModificationTime));
+        }
+        QCOMPARE(DiskCache::prune(cache(), limits, now), 2);
+        QCOMPARE(QDir(cache()).entryList(QDir::Files, QDir::Name), QStringList({"fresh", "older"}));
+    }
+
+    void processTreeFindsChildrenInOtherSessions() {
+        const auto process = ProcessTree::parseStat(
+            "4242 (a (strange) name) S 17 4242 4242 0 -1 4194560 1 0 0 0 0 0 0 0 20 0 1 0 987654 1 2 3");
+        QVERIFY(process);
+        QCOMPARE(process->pid, 4242);
+        QCOMPARE(process->parentPid, 17);
+        QCOMPARE(process->startTime, 987654u);
+        QVERIFY(!ProcessTree::parseStat("garbage"));
+
+        const QList<ProcessTree::Process> all{{1, 0, 1}, {10, 1, 5}, {11, 10, 6}, {12, 11, 7}, {20, 1, 8}};
+        const QList<ProcessTree::Process> below = ProcessTree::descendantsIn(all, 10);
+        QCOMPARE(below.size(), 2);
+        QCOMPARE(below.at(0).pid, 11);
+        QCOMPARE(below.at(1).pid, 12);
     }
 
     // mmdc comes from npm, not from an Arch package, so CI can't list it as a

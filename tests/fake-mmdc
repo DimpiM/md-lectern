@@ -20,6 +20,22 @@ case "$source" in
   *fake:hang*)
     exec sleep 60
     ;;
+  *fake:family*)
+    # Like mmdc: one helper in its own process group, and one in a session
+    # of its own, as puppeteer starts Chromium. Their pids go to
+    # $FAKE_MMDC_FAMILY once both run.
+    sleep 60 &
+    in_group=$!
+    setsid sleep 60 &
+    detached=$!
+    echo "$in_group $detached" > "$FAKE_MMDC_FAMILY.part"
+    mv "$FAKE_MMDC_FAMILY.part" "$FAKE_MMDC_FAMILY"
+    exec sleep 60
+    ;;
+  *fake:stubborn*)
+    trap '' TERM
+    exec sleep 60
+    ;;
   *fake:fail*)
     printf '\nError: Parse error on line 2:\n...A -->\n------^\nExpecting NODE_STRING, got EOF\n' >&2
     printf 'Parser.parseError (https://example.invalid/mermaid.mjs:1721:21)\n' >&2
@@ -33,4 +49,13 @@ case "$source" in
     sleep 0.4
     ;;
 esac
-printf '<svg xmlns="http://www.w3.org/2000/svg"><desc>%s</desc></svg>\n' "$config"
+# fake:width=N draws a picture N pixels wide and 200 high.
+size=""
+case "$source" in
+  *fake:width=*)
+    width=${source##*fake:width=}
+    width=${width%%[!0-9]*}
+    size=" width=\"$width\" height=\"200\" viewBox=\"0 0 $width 200\""
+    ;;
+esac
+printf '<svg xmlns="http://www.w3.org/2000/svg"%s><desc>%s</desc></svg>\n' "$size" "$config"

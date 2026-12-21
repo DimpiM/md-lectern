@@ -92,6 +92,9 @@ public:
     Q_INVOKABLE void openLink(const QString &href);
     // The reader asked to see a web image; nothing loads one before that.
     Q_INVOKABLE void requestRemoteImage(const QString &source);
+    // A diagram block in or near the view: its picture is drawn before the
+    // ones further away.
+    Q_INVOKABLE void showingDiagram(const QString &source);
     Q_INVOKABLE void zoomIn() { setZoom(m_zoom + zoomStep); }
     Q_INVOKABLE void zoomOut() { setZoom(m_zoom - zoomStep); }
     Q_INVOKABLE void resetZoom() { setZoom(1.0); }
@@ -106,6 +109,9 @@ public slots:
     // Errors are kept as their kind, or as messages translated when read, so
     // they follow a language switch.
     void retranslate();
+    // The window is gone: no more diagrams are drawn, and the running mmdc
+    // are stopped, so the app can end.
+    void stopDiagrams();
 
 signals:
     void filePathChanged();
@@ -115,6 +121,9 @@ signals:
     void outlineOpenChanged();
     // The view scrolls this row to the top.
     void anchorRequested(int row);
+    // The diagrams were asked for again, in document order; the blocks in
+    // view say so again to come first.
+    void diagramsRequested();
 
 private:
     enum class Error { None, NotFound, Unreadable, NotAFile, TooLarge, Removed, NoPicker, PickerFailed };

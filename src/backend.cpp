@@ -183,6 +183,7 @@ void Backend::showLoadFailure(const DocumentLoader::Result &result, bool keepPos
     if (!keepPosition) {
         m_model.setBlocks({});
         blocksChanged(true);
+        requestDiagrams();
     }
     m_pendingAnchor.clear();
     setError(errorOf(result.failure), result.detail);
@@ -246,10 +247,13 @@ void Backend::recolorCode() {
 }
 
 // Every diagram is asked for as soon as the document is shown, in document
-// order, so the first ones are ready first. Until a new picture arrives, a
-// diagram keeps the one it had, so a theme switch doesn't flash its source.
+// order, so the first ones are ready first, and the ones in view come before
+// those. Pictures for another palette or document are no longer wanted, and
+// are not drawn. Until a new picture arrives, a diagram keeps the one it had,
+// so a theme switch doesn't flash its source.
 void Backend::requestDiagrams() {
     m_diagramSources.clear();
+    QList<QString> keys;
     for (const Block &block : m_model.blocks()) {
         if (block.type != BlockType::Mermaid)
             continue;
@@ -257,9 +261,23 @@ void Backend::requestDiagrams() {
         if (m_diagramSources.contains(key))
             continue;
         m_diagramSources.insert(key, block.plainText);
-        if (const QString path = m_mermaid.request(block.plainText, m_palette); !path.isEmpty())
+        keys.append(key);
+    }
+    m_mermaid.keepOnly(QSet<QString>(keys.begin(), keys.end()));
+    for (const QString &key : std::as_const(keys)) {
+        if (const QString path = m_mermaid.request(m_diagramSources.value(key), m_palette); !path.isEmpty())
             showDiagram(key, {QUrl::fromLocalFile(path), {}});
     }
+    emit diagramsRequested();
+}
+
+void Backend::showingDiagram(const QString &source) {
+    m_mermaid.prioritize(m_mermaid.key(source, m_palette));
+}
+
+void Backend::stopDiagrams() {
+    m_diagramSources.clear();
+    m_mermaid.cancelAll();
 }
 
 void Backend::showDiagram(const QString &key, const DiagramInfo &diagram) {
