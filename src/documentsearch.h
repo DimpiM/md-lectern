@@ -40,6 +40,9 @@ public:
     Q_INVOKABLE void clear();
     // The document changed: matches again, keeping the current match's place.
     void refresh();
+    // Another document was opened: matches again from its top and jumps to
+    // the first match, since the old match's place means nothing there.
+    void restart();
 
 signals:
     void queryChanged();

@@ -228,7 +228,7 @@ void Backend::finishLoad(const LoadResult &result, bool keepPosition) {
         // A reload that fails keeps what the reader was looking at.
         if (!keepPosition) {
             m_model.setBlocks({});
-            blocksChanged();
+            blocksChanged(true);
         }
         m_pendingAnchor.clear();
         setError(result.error, result.detail);
@@ -249,7 +249,7 @@ void Backend::finishLoad(const LoadResult &result, bool keepPosition) {
             m_model.updateBlocks(result.blocks);
         else
             m_model.setBlocks(result.blocks);
-        blocksChanged();
+        blocksChanged(!keepPosition);
         requestDiagrams();
         if (!m_pendingAnchor.isEmpty())
             jumpToAnchor(std::exchange(m_pendingAnchor, QString()));
@@ -259,9 +259,13 @@ void Backend::finishLoad(const LoadResult &result, bool keepPosition) {
         recolorCode();
 }
 
-void Backend::blocksChanged() {
+void Backend::blocksChanged(bool newDocument) {
     m_outline.setBlocks(m_model.blocks());
-    m_search.refresh();
+    // A link to a heading in the new document wins over the search's jump.
+    if (newDocument && m_pendingAnchor.isEmpty())
+        m_search.restart();
+    else
+        m_search.refresh();
 }
 
 void Backend::recolorCode() {

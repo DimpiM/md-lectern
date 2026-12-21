@@ -24,6 +24,8 @@ memory, so resizing the window only re-wraps the text, and the memory goes back 
   also for editors that save by replacing the file.
 - **Opens big files without freezing**: parsing and coloring run in the background. A 5 MB
   document loads in about a tenth of a second.
+- **Table of contents and search**: `T` shows the headings beside the text and marks the one
+  you are reading; `/` finds text in the whole document, in the background, ignoring case.
 - **Text size** follows Omarchy's `omarchy display text size`, plus its own zoom.
 
 ## Keyboard
@@ -38,6 +40,11 @@ memory, so resizing the window only re-wraps the text, and the memory goes back 
 | `Shift+Space` / `Page Up` | Previous page |
 | `G` / `Home` | Go to the top |
 | `Shift+G` / `End` | Go to the end |
+| `T` | Show or hide the table of contents |
+| `/` / `Ctrl+F` | Find in the document |
+| `N` / `Enter` | Next match |
+| `Shift+N` / `Shift+Enter` | Previous match |
+| `Esc` | Close the search or the table of contents |
 | `R` | Reload the file |
 | `Ctrl+O` | Open a file |
 | `Ctrl++` / `Ctrl+=` | Zoom in |
@@ -75,6 +82,8 @@ printf 'flowchart LR\n  A --> B\n' | mmdc -i - -o /tmp/test.svg -t default -p ~/
 
 Diagrams are cached in `~/.cache/md-quill/mermaid/`, pictures from the internet in
 `~/.cache/md-quill/images/`.
+
+Whether the table of contents is open is remembered in `~/.config/md-quill/md-quill.conf`.
 
 ## Build, test, install
 

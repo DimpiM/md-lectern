@@ -130,7 +130,7 @@ private:
     void load(bool keepPosition);
     void finishLoad(const LoadResult &result, bool keepPosition);
     // The table of contents and the search follow the blocks.
-    void blocksChanged();
+    void blocksChanged(bool newDocument);
     void recolorCode();
     void requestDiagrams();
     void showDiagram(const QString &key, const DiagramInfo &diagram);

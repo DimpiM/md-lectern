@@ -23,6 +23,11 @@ void DocumentSearch::refresh() {
         start(std::max(0, currentRow()), false);
 }
 
+void DocumentSearch::restart() {
+    if (!m_query.isEmpty())
+        start(0, true);
+}
+
 void DocumentSearch::clear() {
     ++m_generation;
     setSearching(false);

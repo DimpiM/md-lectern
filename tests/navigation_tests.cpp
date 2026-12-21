@@ -319,6 +319,31 @@ private slots:
         QTRY_COMPARE(backend.outline()->rowCount(), 5);
     }
 
+    void openingAnotherDocumentJumpsToItsFirstMatch() {
+        QTemporaryDir dir;
+        const QString first = dir.filePath("first.md");
+        const QString second = dir.filePath("second.md");
+        QVERIFY(writeFile(first, longDocument));
+        QVERIFY(writeFile(second, "# Other\n\nNothing here.\n\n## Fruit\n\nOne apple.\n"));
+        Backend backend(nullptr, {dir.filePath("m"), dir.filePath("no-mmdc"), dir.filePath("i"), {}});
+        backend.setParser(parseMarkdown);
+        backend.open(first);
+        QTRY_VERIFY(!backend.loading());
+        DocumentSearch &search = *backend.search();
+        search.find("apple");
+        QTRY_COMPARE(search.matchCount(), 3);
+        search.next();
+        search.next();
+        QCOMPARE(search.currentIndex(), 2);
+
+        QSignalSpy jumps(&search, &DocumentSearch::jumpRequested);
+        backend.open(second);
+        QTRY_VERIFY(jumps.count() > 0);
+        QCOMPARE(search.matchCount(), 1);
+        QCOMPARE(search.currentIndex(), 0);
+        QCOMPARE(jumps.last().first().toInt(), search.currentRow());
+    }
+
     void outlineStateIsRemembered() {
         QTemporaryDir dir;
         const Backend::Locations locations{dir.filePath("m"), dir.filePath("no-mmdc"), dir.filePath("i"),

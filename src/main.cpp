@@ -48,7 +48,10 @@ int main(int argc, char *argv[]) {
     TextSize textSize;
     PortalFilePicker picker;
     Backend::Locations locations;
-    locations.settingsFile = Backend::defaultSettingsFile();
+    // An offscreen look presses keys such as T, and must not change what the
+    // user's own reader remembers, so it runs without a settings file.
+    if (!qEnvironmentVariableIsSet("OMARCHY_LOOK_SCREENSHOT"))
+        locations.settingsFile = Backend::defaultSettingsFile();
     Backend backend(&picker, locations);
     backend.setParser(parseMarkdown);
     backend.setPalette(theme.colors());
