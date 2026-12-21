@@ -19,7 +19,7 @@ BlockRow {
         font.pixelSize: block.reader.headingSize(block.headingLevel)
         font.weight: block.headingLevel <= 3 ? Font.Bold : Font.DemiBold
         font.letterSpacing: block.headingLevel === 1 ? -0.5 : 0
-        lineHeight: 1.2
+        lineHeight: block.reader.headingLineHeight
         color: block.headingLevel === 6 ? block.reader.quoteText : block.textColor
     }
 

@@ -10,6 +10,7 @@ Item {
     required property int quoteDepth
     required property bool rightToLeft
     required property string nextKind
+    required property int nextQuoteDepth
     property ReaderStyle reader
 
     property real spacingAbove: 0
@@ -38,6 +39,8 @@ Item {
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             depth: row.quoteDepth
+            nextDepth: row.nextQuoteDepth
+            textBottom: body.y + body.height
             reader: row.reader
         }
 

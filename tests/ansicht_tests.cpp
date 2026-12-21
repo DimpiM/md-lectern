@@ -5,6 +5,7 @@
 #include <QFile>
 #include <QImage>
 #include <QQmlApplicationEngine>
+#include <QQmlComponent>
 #include <QQmlContext>
 #include <QQuickItem>
 #include <QQuickStyle>
@@ -141,6 +142,35 @@ private slots:
 
     // --- BlockModel ---
 
+    // A quote bar ends where its quote does, so each row learns the next one's depth.
+    void modelTellsTheNextQuoteDepth() {
+        BlockModel model;
+        model.setBlocks({paragraph("Outer", 1), paragraph("Inner", 2), paragraph("Outer again", 1)});
+        auto nextDepth = [&](int row) { return model.data(model.index(row), BlockModel::NextQuoteDepthRole).toInt(); };
+        QCOMPARE(nextDepth(0), 2);
+        QCOMPARE(nextDepth(1), 1);
+        QCOMPARE(nextDepth(2), 0);
+    }
+
+    // A list right after another one is set apart; its nested lists are not.
+    void modelTellsWhereANewListBegins() {
+        Block apples = listItem("Apples", 1, false, 0);
+        apples.listStart = true;
+        Block williams = listItem("Williams", 2, false, 0);
+        williams.listStart = true;
+        Block pears = listItem("Pears", 1, false, 0);
+        Block boil = listItem("Boil water", 1, true, 1);
+        boil.listStart = true;
+        BlockModel model;
+        model.setBlocks({apples, williams, pears, boil, paragraph("After")});
+        auto nextKind = [&](int row) { return model.data(model.index(row), BlockModel::NextKindRole).toString(); };
+        QCOMPARE(nextKind(0), QString("listItem"));
+        QCOMPARE(nextKind(1), QString("listItem"));
+        QCOMPARE(nextKind(2), QString("newList"));
+        QCOMPARE(nextKind(3), QString("paragraph"));
+        QCOMPARE(model.data(model.index(3), BlockModel::NextQuoteDepthRole).toInt(), 0);
+    }
+
     void modelExposesEveryField() {
         BlockModel model;
         Block block = listItem("Milk", 2, true, 7, TaskState::Done);
@@ -155,6 +185,8 @@ private slots:
         QCOMPARE(value(0, BlockModel::TaskStateRole).toString(), QString("done"));
         QCOMPARE(value(0, BlockModel::QuoteDepthRole).toInt(), 1);
         QCOMPARE(value(0, BlockModel::NextKindRole).toString(), QString("table"));
+        QCOMPARE(value(0, BlockModel::NextQuoteDepthRole).toInt(), 0);
+        QCOMPARE(value(2, BlockModel::NextQuoteDepthRole).toInt(), 0);
         QCOMPARE(value(2, BlockModel::NextKindRole).toString(), QString());
         QCOMPARE(value(2, BlockModel::HeadingLevelRole).toInt(), 2);
         QCOMPARE(value(2, BlockModel::AnchorRole).toString(), QString("title"));
@@ -558,6 +590,54 @@ private slots:
         // Without the user's setting, the theme's holds.
         QVERIFY(QFile::remove(user));
         QTRY_COMPARE(size.baseSize(), 13);
+    }
+
+    // --- Reading rhythm ---
+
+    // Lines sit about 1.5 em apart in text and 1.45 em in code, as on GitHub,
+    // whatever the font's own line box: QML's proportional line height
+    // multiplies that box, not the pixel size.
+    void textLinesAreSpacedLikeGitHub() {
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(R"(
+            import QtQuick
+            Item {
+                property alias style: style
+                property alias oneLine: oneLine
+                property alias prose: prose
+                property alias code: code
+                ReaderStyle { id: style; baseSize: 14 }
+                ReaderText { id: oneLine; width: 300; reader: style; richText: "line" }
+                ReaderText { id: prose; width: 300; reader: style; richText: "line<br>".repeat(20) + "line" }
+                Text {
+                    id: code
+                    text: "line\n".repeat(20)
+                    font.family: style.monoFamily
+                    font.pixelSize: style.codeSize
+                    lineHeight: style.codeLineHeight
+                }
+            }
+        )",
+                          QUrl("qrc:/LineSpacingProbe.qml"));
+        std::unique_ptr<QObject> probe(component.create());
+        QVERIFY2(probe, qPrintable(component.errorString()));
+        auto *style = probe->property("style").value<QObject *>();
+        auto *oneLine = probe->property("oneLine").value<QQuickItem *>();
+        auto *prose = probe->property("prose").value<QQuickItem *>();
+        auto *code = probe->property("code").value<QQuickItem *>();
+
+        const qreal bodySize = style->property("bodySize").toReal();
+        const qreal codeSize = style->property("codeSize").toReal();
+        const int codeLines = code->property("lineCount").toInt();
+        QCOMPARE(codeLines, 20);
+        // Rich text counts its lines differently, so measure what 20 more add.
+        const qreal prosePitch =
+            (prose->property("textHeight").toReal() - oneLine->property("textHeight").toReal()) / 20;
+        const qreal codePitch = code->property("contentHeight").toReal() / codeLines;
+        QVERIFY2(qAbs(prosePitch - bodySize * 1.5) <= 1, qPrintable(QString("%1 em; %2 / %3 px").arg(prosePitch / bodySize).arg(prose->property("textHeight").toReal()).arg(oneLine->property("textHeight").toReal())));
+        QVERIFY2(qAbs(codePitch - codeSize * 1.45) <= 1, qPrintable(QString::number(codePitch / codeSize)));
+        QVERIFY(qAbs(style->property("bodyLineHeight").toReal() - prosePitch) <= 1);
     }
 
     // --- The window ---

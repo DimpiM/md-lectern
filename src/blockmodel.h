@@ -70,6 +70,7 @@ public:
         ImageRemoteRole,
         RightToLeftRole,
         NextKindRole,
+        NextQuoteDepthRole,
         TableCellsRole,
         ImageSizeRole,
         ImageHostRole,
@@ -120,6 +121,7 @@ public:
     // Whether two blocks show the same thing.
     static bool sameBlock(const Block &a, const Block &b);
     static QString kindName(BlockType type);
+    static QString nextKindName(const Block &block, const Block &next);
     static CodeKey codeKey(const Block &block) { return {block.codeLanguage, block.plainText}; }
     static bool sameImage(const ImageInfo &a, const ImageInfo &b);
 

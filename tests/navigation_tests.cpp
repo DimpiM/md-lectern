@@ -408,6 +408,30 @@ private slots:
         QVERIFY2(reader.warnings.isEmpty(), qPrintable(reader.warnings.join('\n')));
     }
 
+    // A jump with the pane open takes the selection along, so Enter goes
+    // where the reader is; once the reader picks an entry, it stays put.
+    void contentsSelectionFollowsJumpsUntilTheReaderChooses() {
+        Reader reader(this);
+        QVERIFY(reader.show(tallDocument()));
+        reader.window->resize(1100, 700);
+        OutlineModel *outline = reader.backend->outline();
+        QQuickItem *pane = reader.item("outline");
+        QTest::keyClick(reader.window, Qt::Key_T);
+        QTRY_VERIFY(pane->isVisible());
+        QCOMPARE(pane->property("selectedIndex").toInt(), 0);
+
+        QTest::keyClick(reader.window, Qt::Key_G, Qt::ShiftModifier);
+        QTRY_COMPARE(outline->currentIndex(), 3);
+        QTRY_COMPARE(pane->property("selectedIndex").toInt(), 3);
+
+        QTest::keyClick(reader.window, Qt::Key_Up);
+        QCOMPARE(pane->property("selectedIndex").toInt(), 2);
+        QTest::keyClick(reader.window, Qt::Key_G);
+        QTRY_COMPARE(outline->currentIndex(), 0);
+        QCOMPARE(pane->property("selectedIndex").toInt(), 2);
+        QVERIFY2(reader.warnings.isEmpty(), qPrintable(reader.warnings.join('\n')));
+    }
+
     void narrowWindowLaysTheContentsOverThePage() {
         Reader reader(this);
         QVERIFY(reader.show(tallDocument()));
@@ -430,6 +454,33 @@ private slots:
         QTest::keyClick(reader.window, Qt::Key_T);
         QTRY_VERIFY(reader.item("outline")->isVisible());
         QVERIFY(reader.item("outlineEmpty")->isVisible());
+        QVERIFY2(reader.warnings.isEmpty(), qPrintable(reader.warnings.join('\n')));
+    }
+
+    // At the top of a document, the open search bar sits above the first
+    // line instead of covering it, and the page goes back when it closes.
+    void searchBarLeavesTheFirstLineVisible() {
+        Reader reader(this);
+        QVERIFY(reader.show(tallDocument()));
+        reader.window->resize(480, 700);
+        QQuickItem *blocks = reader.item("blocks");
+        QQuickItem *bar = reader.item("searchBar");
+        auto firstRowTop = [&] {
+            QQuickItem *row = nullptr;
+            QMetaObject::invokeMethod(blocks, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, row), Q_ARG(int, 0));
+            return row ? row->mapToScene(QPointF(0, 0)).y() : -1.0;
+        };
+        QTRY_VERIFY(blocks->property("atYBeginning").toBool() && firstRowTop() >= 0);
+        const qreal closedTop = firstRowTop();
+
+        QTest::keyClick(reader.window, Qt::Key_Slash);
+        QTRY_VERIFY(bar->isVisible());
+        const qreal barBottom = bar->mapToScene(QPointF(0, bar->height())).y();
+        QTRY_VERIFY2(firstRowTop() >= barBottom, qPrintable(QString("%1 < %2").arg(firstRowTop()).arg(barBottom)));
+
+        QTest::keyClick(reader.window, Qt::Key_Escape);
+        QTRY_VERIFY(!bar->isVisible());
+        QTRY_COMPARE(firstRowTop(), closedTop);
         QVERIFY2(reader.warnings.isEmpty(), qPrintable(reader.warnings.join('\n')));
     }
 

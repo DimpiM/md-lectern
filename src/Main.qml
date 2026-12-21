@@ -140,15 +140,25 @@ ApplicationWindow {
     }
 
     function openSearch() {
-        win.searchOpen = true
+        win.setSearchOpen(true)
         win.outlineKeys = false
         searchBar.activate()
     }
 
     function closeSearch() {
-        win.searchOpen = false
+        win.setSearchOpen(false)
         backend.search.clear()
         blocks.forceActiveFocus()
+    }
+
+    // The search bar takes room above the document rather than covering its
+    // first lines; a page read from the top stays at the top as it moves.
+    function setSearchOpen(open) {
+        const atTop = blocks.contentY <= blocks.originY - blocks.topMargin + 1
+        win.searchOpen = open
+        const top = blocks.originY - blocks.topMargin
+        if (atTop || blocks.contentY < top)
+            blocks.contentY = top
     }
 
     // Escape steps back one level: out of the table of contents, then out
@@ -296,7 +306,7 @@ ApplicationWindow {
             // rather than destroyed, so a long document costs what one screen does.
             reuseItems: true
             cacheBuffer: Math.round(height / 2)
-            topMargin: Math.round(page.bodySize * 2.6)
+            topMargin: Math.round(page.bodySize * 2.6) + (win.searchOpen ? searchBar.height : 0)
             bottomMargin: Math.round(page.bodySize * 4)
             boundsBehavior: Flickable.StopAtBounds
             keyNavigationEnabled: false
@@ -508,8 +518,14 @@ ApplicationWindow {
         padding: 28
         background: Rectangle {
             color: theme.background
-            border.color: theme.colors.selection
+            border.width: 1
+            border.color: page.border
             radius: theme.radius
+        }
+        // Material dims a dark window with a light grey; darken it instead,
+        // as the table of contents does over a narrow page.
+        Overlay.modal: Rectangle {
+            color: Qt.alpha("black", theme.light ? 0.25 : 0.5)
         }
 
         ColumnLayout {

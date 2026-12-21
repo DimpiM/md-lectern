@@ -1,16 +1,19 @@
 import QtQuick
 
+// A thematic break across the whole column, as GitHub draws it. Twice as
+// thick as a heading's underline, so the two don't read as the same mark.
 BlockRow {
     id: block
 
+    readonly property int thickness: 2
+
     spacingAbove: reader.paragraphGap
-    spacingBelow: reader.paragraphGap * 2
-    contentHeight: 1
+    spacingBelow: reader.paragraphGap
+    contentHeight: thickness
 
     Rectangle {
-        anchors.horizontalCenter: parent.horizontalCenter
-        width: Math.round(parent.width * 0.4)
-        height: 1
+        width: parent.width
+        height: block.thickness
         color: block.reader.border
     }
 }

@@ -1,3 +1,44 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <rect width="64" height="64" rx="14" fill="#FFD60A"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>MD Quill</title>
+  <desc>A pale page with the Markdown mark (an M and a down arrow) and lines of text, and a quill leaning across it, each piece with a hard shadow, on a transparent background.</desc>
+  <defs>
+    <linearGradient id="vane" x1="0" y1="1" x2="0" y2="0">
+      <stop stop-color="#7aa2f7"/>
+      <stop offset="1" stop-color="#bb9af7"/>
+    </linearGradient>
+    <linearGradient id="mark" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#7aa2f7"/>
+      <stop offset="1" stop-color="#8faef6"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(256 256) scale(1.2) translate(-256 -256)">
+    <!-- The page; one hard shadow, as Hype's slides. -->
+    <rect x="92" y="86" width="268" height="340" rx="20" fill="#0e0e14" transform="translate(0 8)"/>
+    <rect x="92" y="86" width="268" height="340" rx="20" fill="#c0caf5"/>
+    <!-- The Markdown mark: an M and a down arrow. -->
+    <path d="M132 196V128L162 164L192 128V196" fill="none" stroke="url(#mark)" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M240 128V190M218 168L240 192L262 168" fill="none" stroke="url(#mark)" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Body text. -->
+    <g fill="#565f89">
+      <rect x="132" y="236" width="180" height="16" rx="8"/>
+      <rect x="132" y="272" width="150" height="16" rx="8"/>
+      <rect x="132" y="308" width="166" height="16" rx="8" opacity=".55"/>
+      <rect x="132" y="364" width="104" height="16" rx="8" opacity=".55"/>
+    </g>
+    <!-- The quill, leaning across the page's corner, nib at the bottom. -->
+    <g transform="translate(304 440) rotate(22)">
+      <g fill="#0e0e14" transform="translate(-2 8)">
+        <path d="M0 -84C-58 -140 -74 -262 4 -344C44 -270 50 -150 0 -84Z"/>
+        <path d="M-11 -92L0 0L11 -92Z"/>
+      </g>
+      <path d="M0 -84C-58 -140 -74 -262 4 -344C44 -270 50 -150 0 -84Z" fill="url(#vane)"/>
+      <!-- Barbs, a little darker than the vane. -->
+      <path d="M-2 -150L-40 -196M-1 -200L-44 -250M0 -250L-30 -298M2 -170L28 -204M3 -230L30 -270" fill="none" stroke="#0e0e14" stroke-opacity=".22" stroke-width="7" stroke-linecap="round"/>
+      <!-- The shaft, from the nib to the tip. -->
+      <path d="M0 -40L3 -316" fill="none" stroke="#0e0e14" stroke-width="7" stroke-linecap="round"/>
+      <!-- The nib. -->
+      <path d="M-11 -92L0 0L11 -92Z" fill="#c0caf5" stroke="#0e0e14" stroke-width="5" stroke-linejoin="round"/>
+      <path d="M0 -60V-18" stroke="#0e0e14" stroke-width="4" stroke-linecap="round"/>
+    </g>
+  </g>
 </svg>

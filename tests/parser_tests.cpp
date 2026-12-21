@@ -60,6 +60,7 @@ private slots:
     void bulletListsFlattenIntoDepths();
     void orderedListsCountFromTheirStart();
     void taskListsKeepTheirState();
+    void firstItemOfEachListIsMarked();
     void looseListItemKeepsItsParagraphs();
     void textAfterNestedListBecomesIndentedParagraph();
     void codeInsideListItemKeepsTheListDepth();
@@ -82,6 +83,8 @@ private slots:
     void dangerousLinksBecomeText();
     void linkTargetIsEscapedInTheAttribute();
     void autolinksGetTheirScheme();
+    void autolinksLeaveTrailingPunctuationOut_data();
+    void autolinksLeaveTrailingPunctuationOut();
     void headingAnchorsFollowGitHub_data();
     void headingAnchorsFollowGitHub();
     void duplicateHeadingAnchorsAreNumbered();
@@ -159,6 +162,14 @@ void ParserTests::orderedListsCountFromTheirStart() {
     QCOMPARE(blocks[6].listNumber, 7);
     QCOMPARE(blocks[7].listNumber, 8);
     QVERIFY(blocks[7].listOrdered);
+}
+
+void ParserTests::firstItemOfEachListIsMarked() {
+    const BlockList blocks = parseMarkdown(QStringLiteral("- a\n- b\n  - c\n  - d\n\n1. e\n2. f\n"));
+    QList<bool> starts;
+    for (const Block &block : blocks)
+        starts.append(block.listStart);
+    QCOMPARE(starts, (QList<bool>{true, false, true, false, true, false}));
 }
 
 void ParserTests::taskListsKeepTheirState() {
@@ -387,6 +398,51 @@ void ParserTests::autolinksGetTheirScheme() {
              qPrintable(block.richText));
 }
 
+void ParserTests::autolinksLeaveTrailingPunctuationOut_data() {
+    QTest::addColumn<QString>("markdown");
+    QTest::addColumn<QString>("link");
+    QTest::addColumn<QString>("visible");
+    QTest::newRow("full stop")
+        << QStringLiteral("See https://example.org/markdown.")
+        << QStringLiteral("<a href=\"https://example.org/markdown\">https://example.org/markdown</a>.")
+        << QStringLiteral("See https://example.org/markdown.");
+    QTest::newRow("full stop mid-sentence")
+        << QStringLiteral("At https://example.org/markdown. Then more.")
+        << QStringLiteral("<a href=\"https://example.org/markdown\">https://example.org/markdown</a>. Then")
+        << QStringLiteral("At https://example.org/markdown. Then more.");
+    QTest::newRow("several marks")
+        << QStringLiteral("Really www.example.com?!")
+        << QStringLiteral("<a href=\"http://www.example.com\">www.example.com</a>?!")
+        << QStringLiteral("Really www.example.com?!");
+    QTest::newRow("ellipsis after a dotted path")
+        << QStringLiteral("Read https://example.org/a.b... and on")
+        << QStringLiteral("<a href=\"https://example.org/a.b\">https://example.org/a.b</a>... and")
+        << QStringLiteral("Read https://example.org/a.b... and on");
+    // md4c already leaves out a closing parenthesis it has no opening one for.
+    QTest::newRow("unmatched parenthesis")
+        << QStringLiteral("(see https://example.org/page)")
+        << QStringLiteral("<a href=\"https://example.org/page\">https://example.org/page</a>)")
+        << QStringLiteral("(see https://example.org/page)");
+    QTest::newRow("mail address")
+        << QStringLiteral("Write to me@example.org.")
+        << QStringLiteral("<a href=\"mailto:me@example.org\">me@example.org</a>.")
+        << QStringLiteral("Write to me@example.org.");
+    QTest::newRow("explicit link keeps its target")
+        << QStringLiteral("[here](https://example.org/a.)")
+        << QStringLiteral("<a href=\"https://example.org/a.\">here</a>")
+        << QStringLiteral("here");
+}
+
+void ParserTests::autolinksLeaveTrailingPunctuationOut() {
+    QFETCH(QString, markdown);
+    QFETCH(QString, link);
+    QFETCH(QString, visible);
+    const Block block = onlyBlock(parseMarkdown(markdown));
+    QVERIFY2(block.richText.contains(link), qPrintable(block.richText));
+    QCOMPARE(visibleText(block.richText), visible);
+    QCOMPARE(block.plainText, visible);
+}
+
 void ParserTests::headingAnchorsFollowGitHub_data() {
     QTest::addColumn<QString>("heading");
     QTest::addColumn<QString>("anchor");
@@ -462,6 +518,14 @@ void ParserTests::showcaseParsesCompletely() {
         [](const Block &a, const Block &b) { return a.listDepth < b.listDepth; });
     QCOMPARE(deepest->richText, QStringLiteral("sehr reif"));
     QCOMPARE(deepest->listDepth, 3);
+
+    // The list that claims to start at seven does.
+    const auto seven = std::find_if(blocks.begin(), blocks.end(), [](const Block &block) {
+        return block.plainText == QStringLiteral("A list that starts at seven");
+    });
+    QVERIFY(seven != blocks.end());
+    QCOMPARE(seven->listNumber, 7);
+    QVERIFY(seven->listStart);
 
     const auto quoted = std::max_element(blocks.begin(), blocks.end(),
         [](const Block &a, const Block &b) { return a.quoteDepth < b.quoteDepth; });

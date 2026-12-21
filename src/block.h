@@ -57,6 +57,9 @@ struct Block {
     int listDepth = 0;
     bool listOrdered = false;
     int listNumber = 0;
+    // The first item of its list: a list that follows another one at the
+    // same depth is a list of its own and is set apart like a paragraph.
+    bool listStart = false;
     TaskState taskState = TaskState::None;
 
     // Any block can sit inside quotes, so quotes are a depth on every block
