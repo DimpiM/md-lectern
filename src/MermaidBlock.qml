@@ -10,6 +10,8 @@ BlockRow {
     required property string plainText
     required property url diagramUrl
     required property string diagramError
+    // Only set while a search marks something in the source.
+    required property string highlightedCode
 
     readonly property bool hasDiagram: diagram.status === Image.Ready
 
@@ -47,6 +49,14 @@ BlockRow {
         }
     }
 
+    ScrollHint {
+        visible: block.hasDiagram
+        flickable: diagramScroller
+        color: block.reader.background
+        fadeWidth: Math.round(block.reader.bodySize * 2.5)
+        bottomInset: horizontalBar.visible ? horizontalBar.height : 0
+    }
+
     Column {
         id: fallback
         visible: !block.hasDiagram
@@ -57,6 +67,7 @@ BlockRow {
             width: parent.width
             reader: block.reader
             source: block.plainText
+            highlighted: block.highlightedCode
             caption: qsTr("Mermaid diagram")
         }
 

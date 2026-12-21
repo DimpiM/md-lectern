@@ -507,7 +507,7 @@ private slots:
         // Port 1 refuses at once, so the failure arrives without a network.
         const QString source = "http://127.0.0.1:1/a.png";
         QVERIFY(write(dir.filePath("doc.md"), "x"));
-        Backend backend(nullptr, {dir.filePath("mermaid"), dir.filePath("no-mmdc"), dir.filePath("images")});
+        Backend backend(nullptr, {dir.filePath("mermaid"), dir.filePath("no-mmdc"), dir.filePath("images"), {}});
         backend.setParser([source](const QString &) { return BlockList{image(source, "remote")}; });
         backend.open(dir.filePath("doc.md"));
         QTRY_VERIFY(!backend.loading());
@@ -574,7 +574,7 @@ private slots:
         Theme theme(dir.path());
         TextSize textSize(dir.filePath("shell.toml"), dir.filePath("theme-shell.toml"));
         FakePicker picker;
-        Backend backend(&picker, {dir.filePath("mermaid"), QFINDTESTDATA("fake-mmdc"), dir.filePath("images")});
+        Backend backend(&picker, {dir.filePath("mermaid"), QFINDTESTDATA("fake-mmdc"), dir.filePath("images"), {}});
         backend.setParser([images](const QString &) { return showcase(images); });
         backend.setPalette(theme.colors());
 

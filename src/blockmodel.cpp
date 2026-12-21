@@ -3,6 +3,8 @@
 #include <QUrl>
 #include <utility>
 
+#include "richtext.h"
+
 namespace {
 
 // Qt's own alignment flags, so the view hands them to a Text as they are.
@@ -105,7 +107,7 @@ QVariant BlockModel::data(const QModelIndex &index, int role) const {
     case KindRole:
         return kindName(block.type);
     case RichTextRole:
-        return block.richText;
+        return markedRichText(block, index.row());
     case PlainTextRole:
         return block.plainText;
     case HeadingLevelRole:
@@ -161,7 +163,7 @@ QVariant BlockModel::data(const QModelIndex &index, int role) const {
         return error ? error() : QString();
     }
     case HighlightedCodeRole:
-        return m_highlighted.value(codeKey(block));
+        return markedCode(block, index.row());
     case DiagramUrlRole:
         return m_diagrams.value(block.plainText).svg;
     case DiagramErrorRole: {
@@ -173,19 +175,30 @@ QVariant BlockModel::data(const QModelIndex &index, int role) const {
     case NextKindRole:
         return index.row() + 1 < m_blocks.size() ? kindName(m_blocks.at(index.row() + 1).type) : QString();
     case TableCellsRole:
-        return tableCells(block);
+        return tableCells(block, index.row());
     default:
         return {};
     }
 }
 
 // Header and body cells row by row, each with its row (-1 for the header)
-// and column, so a grid lays them out with one repeater.
-QVariantList BlockModel::tableCells(const Block &block) {
+// and column, so a grid lays them out with one repeater. Matches are counted
+// on through the cells in the order the table's plain text has them.
+QVariantList BlockModel::tableCells(const Block &block, int blockRow) const {
     QVariantList cells;
-    auto addRow = [&cells](const QStringList &texts, int row) {
-        for (qsizetype column = 0; column < texts.size(); ++column)
-            cells << QVariantMap{{"text", texts[column]}, {"row", row}, {"column", int(column)}};
+    const int current = currentOccurrenceIn(blockRow);
+    int occurrences = 0;
+    auto addRow = [&](const QStringList &texts, int row) {
+        for (qsizetype column = 0; column < texts.size(); ++column) {
+            QString text = texts[column];
+            if (!m_searchQuery.isEmpty()) {
+                const int count = TextSearch::countMatches(TextSearch::visibleText(text), m_searchQuery);
+                if (count > 0)
+                    text = TextSearch::markMatches(text, m_searchQuery, current, occurrences);
+                occurrences += count;
+            }
+            cells << QVariantMap{{"text", text}, {"row", row}, {"column", int(column)}};
+        }
     };
     addRow(block.tableHeader, -1);
     for (qsizetype row = 0; row < block.tableRows.size(); ++row) {
@@ -297,6 +310,52 @@ void BlockModel::updateBlocks(const BlockList &blocks) {
         emit dataChanged(index(int(prefix - 1)), index(int(prefix - 1)), {NextKindRole});
     if (oldCount != newCount)
         emit countChanged();
+}
+
+int BlockModel::currentOccurrenceIn(int row) const {
+    return m_currentMatch.row == row ? m_currentMatch.occurrence : -1;
+}
+
+QString BlockModel::markedRichText(const Block &block, int row) const {
+    if (m_searchQuery.isEmpty())
+        return block.richText;
+    return TextSearch::markMatches(block.richText, m_searchQuery, currentOccurrenceIn(row));
+}
+
+// Verbatim blocks show their colors once they are in, and their plain source
+// until then. With a match to mark, the plain source becomes rich text too,
+// escaped, in the same unstyled <pre> the highlighter writes.
+QString BlockModel::markedCode(const Block &block, int row) const {
+    QString code = block.type == BlockType::Code ? m_highlighted.value(codeKey(block)) : QString();
+    if (m_searchQuery.isEmpty() || !block.plainText.contains(m_searchQuery, Qt::CaseInsensitive))
+        return code;
+    if (code.isEmpty())
+        code = RichText::plainPre(block.plainText);
+    return TextSearch::markMatches(code, m_searchQuery, currentOccurrenceIn(row));
+}
+
+void BlockModel::emitSearchChanged(int first, int last) {
+    if (first < 0 || last < first || last >= m_blocks.size())
+        return;
+    emit dataChanged(index(first), index(last), {RichTextRole, HighlightedCodeRole, TableCellsRole});
+}
+
+void BlockModel::setSearch(const QString &query, const TextSearch::Match &current) {
+    const bool queryChanged = query != m_searchQuery;
+    const TextSearch::Match previous = std::exchange(m_currentMatch, current);
+    m_searchQuery = query;
+    if (queryChanged) {
+        emitSearchChanged(0, int(m_blocks.size()) - 1);
+        return;
+    }
+    if (!(previous == current)) {
+        emitSearchChanged(previous.row, previous.row);
+        emitSearchChanged(current.row, current.row);
+    }
+}
+
+void BlockModel::setCurrentMatch(const TextSearch::Match &current) {
+    setSearch(m_searchQuery, current);
 }
 
 int BlockModel::rowOfAnchor(const QString &anchor) const {

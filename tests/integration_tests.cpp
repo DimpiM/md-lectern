@@ -63,7 +63,7 @@ class IntegrationTests : public QObject {
 
     // The reader's own folders and tools, never the user's.
     Backend::Locations locations(const QTemporaryDir &dir) const {
-        return {dir.filePath("cache/mermaid"), QFINDTESTDATA("fake-mmdc"), dir.filePath("cache/images")};
+        return {dir.filePath("cache/mermaid"), QFINDTESTDATA("fake-mmdc"), dir.filePath("cache/images"), {}};
     }
 
     // The showcase document and its pictures, in a folder the test may change.

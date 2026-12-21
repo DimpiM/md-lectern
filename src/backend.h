@@ -9,8 +9,10 @@
 #include "block.h"
 #include "blockmodel.h"
 #include "codehighlighter.h"
+#include "documentsearch.h"
 #include "filewatcher.h"
 #include "mermaidrenderer.h"
+#include "outlinemodel.h"
 #include "remoteimageloader.h"
 
 class FilePicker;
@@ -28,6 +30,10 @@ class Backend : public QObject {
     Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
     Q_PROPERTY(BlockModel *model READ model CONSTANT)
     Q_PROPERTY(qreal zoom READ zoom WRITE setZoom NOTIFY zoomChanged)
+    Q_PROPERTY(OutlineModel *outline READ outline CONSTANT)
+    Q_PROPERTY(DocumentSearch *search READ search CONSTANT)
+    // Whether the table of contents is shown; remembered between runs.
+    Q_PROPERTY(bool outlineOpen READ outlineOpen WRITE setOutlineOpen NOTIFY outlineOpenChanged)
 
 public:
     // Turns Markdown into blocks. Runs on a worker thread, so it must not
@@ -38,12 +44,17 @@ public:
 
     // Where rendered diagrams and fetched images are kept, and which mmdc
     // draws the diagrams. Empty means the user's cache and the mmdc on PATH;
-    // tests point them at temp folders and a fake.
+    // tests point them at temp folders and a fake. Without a settings file,
+    // nothing the reader changes is remembered: main() passes the user's.
     struct Locations {
         QString mermaidCache;
         QString mmdc;
         QString imageCache;
+        QString settingsFile;
     };
+
+    // Where the app keeps what it remembers between runs.
+    static QString defaultSettingsFile();
 
     static constexpr qreal minimumZoom = 0.5;
     static constexpr qreal maximumZoom = 3.0;
@@ -59,6 +70,10 @@ public:
     BlockModel *model() { return &m_model; }
     qreal zoom() const { return m_zoom; }
     void setZoom(qreal zoom);
+    OutlineModel *outline() { return &m_outline; }
+    DocumentSearch *search() { return &m_search; }
+    bool outlineOpen() const { return m_outlineOpen; }
+    void setOutlineOpen(bool open);
 
     void setParser(Parser parser);
     void setUrlOpener(UrlOpener opener);
@@ -98,6 +113,7 @@ signals:
     void errorTextChanged();
     void loadingChanged();
     void zoomChanged();
+    void outlineOpenChanged();
     // The view scrolls this row to the top.
     void anchorRequested(int row);
 
@@ -113,6 +129,8 @@ private:
 
     void load(bool keepPosition);
     void finishLoad(const LoadResult &result, bool keepPosition);
+    // The table of contents and the search follow the blocks.
+    void blocksChanged();
     void recolorCode();
     void requestDiagrams();
     void showDiagram(const QString &key, const DiagramInfo &diagram);
@@ -125,6 +143,8 @@ private:
 
     FilePicker *m_picker;
     BlockModel m_model;
+    OutlineModel m_outline;
+    DocumentSearch m_search{&m_model};
     Parser m_parser = &Backend::plainTextParser;
     UrlOpener m_urlOpener;
     QString m_filePath;
@@ -140,6 +160,8 @@ private:
     // A palette that changed while a load was under way colors once it is in.
     bool m_recolorAfterLoad = false;
     QString m_imageCache;
+    QString m_settingsFile;
+    bool m_outlineOpen = false;
     FileWatcher m_watcher;
     MermaidRenderer m_mermaid;
     // Which diagram source each pending render key belongs to.

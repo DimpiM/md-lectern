@@ -25,6 +25,28 @@ ApplicationWindow {
     // touch the window's edge in a narrow window.
     readonly property int sideMargin: Math.round(page.bodySize * 1.6)
 
+    // The table of contents sits beside the page when the window has room
+    // for both, and over the page otherwise, rather than squeezing the text.
+    readonly property int outlineWidth: Math.max(220, Math.min(360, Math.round(page.bodySize * 15)))
+    readonly property bool outlineShown: backend.outlineOpen && win.hasBlocks
+    readonly property bool outlineDocked: width - outlineWidth >= page.maxColumnWidth + 2 * sideMargin
+    // While true, the arrow keys and Enter work the table of contents.
+    property bool outlineKeys: false
+    property bool searchOpen: false
+    // Single-key shortcuts are off while the search field has the keyboard,
+    // or typing an N would jump to the next match.
+    readonly property bool typing: searchBar.typing
+
+    // The block the reader is in: the one a little below the top of the
+    // page, so a heading counts once it has scrolled into the upper part.
+    readonly property int topRow: {
+        const readingLine = blocks.contentY + Math.min(blocks.height * 0.25, page.bodySize * 6)
+        const row = blocks.indexAt(blocks.width / 2, readingLine)
+        if (row >= 0)
+            return row
+        return blocks.contentY <= blocks.originY ? 0 : Math.max(0, blocks.count - 1)
+    }
+
     ReaderStyle {
         id: page
         baseSize: textSize.baseSize
@@ -36,12 +58,14 @@ ApplicationWindow {
         muted: theme.colors.muted
         selection: theme.colors.selection
         border: Qt.tint(theme.background, Qt.alpha(theme.foreground, 0.16))
+        currentMatchText: theme.accentForeground
     }
 
     // Scrolls by a distance, eased, and from where a running scroll is
     // heading, so a held key keeps its pace.
     function scrollBy(distance) {
         holdingEnd.stop()
+        holdingRow.stop()
         const top = blocks.originY - blocks.topMargin
         const bottom = Math.max(top, lastContentY())
         const from = scrolling.running ? scrolling.to : blocks.contentY
@@ -56,6 +80,7 @@ ApplicationWindow {
 
     function jumpTo(end) {
         scrolling.stop()
+        holdingRow.stop()
         // Positioning makes the rows at that end, so the list knows their
         // true heights, but it stops short of the list's margins.
         if (end) {
@@ -66,6 +91,77 @@ ApplicationWindow {
             holdingEnd.stop()
             blocks.positionViewAtBeginning()
             blocks.contentY = blocks.originY - blocks.topMargin
+        }
+    }
+
+    // Brings a block into sight: a heading at the top, a match anywhere.
+    function showRow(row, mode) {
+        scrolling.stop()
+        holdingEnd.stop()
+        win.heldRow = row
+        win.heldMode = mode
+        blocks.positionViewAtIndex(row, mode)
+        holdingRow.restart()
+    }
+
+    // Rows above the target learn their real height only once they are
+    // made or their pictures load, which pushes the target away; put it
+    // back until the rows have settled or the reader scrolls.
+    property int heldRow: -1
+    property int heldMode: ListView.Beginning
+    function holdRow() {
+        if (holdingRow.running && win.heldRow >= 0 && win.heldRow < blocks.count)
+            blocks.positionViewAtIndex(win.heldRow, win.heldMode)
+    }
+
+    // A match stays put when its block is in full view below the search
+    // bar, and comes to the middle of the page otherwise.
+    function revealRow(row) {
+        const item = blocks.itemAtIndex(row)
+        const top = blocks.contentY + (win.searchOpen ? searchBar.y + searchBar.height : 0)
+        if (item && item.y >= top && item.y + item.height <= blocks.contentY + blocks.height)
+            return
+        win.showRow(row, ListView.Center)
+    }
+
+    function toggleOutline() {
+        const open = !backend.outlineOpen
+        backend.outlineOpen = open
+        win.outlineKeys = open
+        if (open)
+            outlinePane.selectCurrent()
+    }
+
+    function chooseOutlineEntry(row) {
+        win.showRow(row, ListView.Beginning)
+        win.outlineKeys = false
+        if (!win.outlineDocked)
+            backend.outlineOpen = false
+    }
+
+    function openSearch() {
+        win.searchOpen = true
+        win.outlineKeys = false
+        searchBar.activate()
+    }
+
+    function closeSearch() {
+        win.searchOpen = false
+        backend.search.clear()
+        blocks.forceActiveFocus()
+    }
+
+    // Escape steps back one level: out of the table of contents, then out
+    // of the search.
+    function stepBack() {
+        if (win.outlineKeys) {
+            win.outlineKeys = false
+            if (!win.outlineDocked)
+                backend.outlineOpen = false
+        } else if (win.searchOpen) {
+            win.closeSearch()
+        } else if (win.outlineShown && !win.outlineDocked) {
+            backend.outlineOpen = false
         }
     }
 
@@ -81,6 +177,11 @@ ApplicationWindow {
         interval: 400
     }
 
+    Timer {
+        id: holdingRow
+        interval: 400
+    }
+
     NumberAnimation {
         id: scrolling
         target: blocks
@@ -92,15 +193,37 @@ ApplicationWindow {
     readonly property real lineStep: page.bodyLineHeight * 3
     readonly property real pageStep: blocks.height * 0.9
 
-    Shortcut { sequence: "?"; onActivated: help.opened ? help.close() : help.open() }
-    Shortcut { sequence: "Q"; onActivated: Qt.quit() }
-    Shortcut { sequences: ["J", "Down"]; onActivated: win.scrollBy(win.lineStep) }
-    Shortcut { sequences: ["K", "Up"]; onActivated: win.scrollBy(-win.lineStep) }
-    Shortcut { sequences: ["Space", "PgDown"]; onActivated: win.scrollBy(win.pageStep) }
-    Shortcut { sequences: ["Shift+Space", "PgUp"]; onActivated: win.scrollBy(-win.pageStep) }
-    Shortcut { sequences: ["G", "Home"]; onActivated: win.jumpTo(false) }
-    Shortcut { sequences: ["Shift+G", "End"]; onActivated: win.jumpTo(true) }
-    Shortcut { sequence: "R"; onActivated: backend.reload() }
+    Shortcut { sequence: "?"; enabled: !win.typing; onActivated: help.opened ? help.close() : help.open() }
+    Shortcut { sequence: "Q"; enabled: !win.typing; onActivated: Qt.quit() }
+    Shortcut {
+        sequences: ["J", "Down"]
+        enabled: !win.typing
+        onActivated: win.outlineKeys ? outlinePane.moveSelection(1) : win.scrollBy(win.lineStep)
+    }
+    Shortcut {
+        sequences: ["K", "Up"]
+        enabled: !win.typing
+        onActivated: win.outlineKeys ? outlinePane.moveSelection(-1) : win.scrollBy(-win.lineStep)
+    }
+    Shortcut { sequences: ["Space", "PgDown"]; enabled: !win.typing; onActivated: win.scrollBy(win.pageStep) }
+    Shortcut { sequences: ["Shift+Space", "PgUp"]; enabled: !win.typing; onActivated: win.scrollBy(-win.pageStep) }
+    Shortcut { sequences: ["G", "Home"]; enabled: !win.typing; onActivated: win.jumpTo(false) }
+    Shortcut { sequences: ["Shift+G", "End"]; enabled: !win.typing; onActivated: win.jumpTo(true) }
+    Shortcut { sequence: "R"; enabled: !win.typing; onActivated: backend.reload() }
+    Shortcut { sequence: "T"; enabled: !win.typing && win.hasBlocks; onActivated: win.toggleOutline() }
+    Shortcut { sequence: "/"; enabled: !win.typing && win.hasBlocks; onActivated: win.openSearch() }
+    Shortcut { sequence: "Ctrl+F"; enabled: win.hasBlocks; onActivated: win.openSearch() }
+    Shortcut {
+        sequences: ["N", "Return", "Enter"]
+        enabled: !win.typing && (win.outlineKeys || win.searchOpen)
+        onActivated: win.outlineKeys ? outlinePane.chooseSelected() : backend.search.next()
+    }
+    Shortcut {
+        sequences: ["Shift+N", "Shift+Return", "Shift+Enter"]
+        enabled: !win.typing && win.searchOpen && !win.outlineKeys
+        onActivated: backend.search.previous()
+    }
+    Shortcut { sequence: "Escape"; enabled: !win.typing && !help.opened; onActivated: win.stepBack() }
     Shortcut { sequence: "Ctrl+O"; onActivated: backend.pickFile() }
     Shortcut { sequences: ["Ctrl++", "Ctrl+="]; onActivated: backend.zoomIn() }
     Shortcut { sequence: "Ctrl+-"; onActivated: backend.zoomOut() }
@@ -108,11 +231,19 @@ ApplicationWindow {
 
     Connections {
         target: backend
-        function onAnchorRequested(row) {
-            scrolling.stop()
-            blocks.positionViewAtIndex(row, ListView.Beginning)
-        }
+        function onAnchorRequested(row) { win.showRow(row, ListView.Beginning) }
         function onZoomChanged() { zoomBadge.show() }
+    }
+
+    Connections {
+        target: backend.search
+        function onJumpRequested(row) { win.revealRow(row) }
+    }
+
+    Binding {
+        target: backend.outline
+        property: "topRow"
+        value: win.topRow
     }
 
     // Right-to-left languages mirror the window's chrome; the document's
@@ -122,10 +253,43 @@ ApplicationWindow {
         LayoutMirroring.enabled: win.rightToLeft
         LayoutMirroring.childrenInherit: true
 
+        OutlinePane {
+            id: outlinePane
+            objectName: "outline"
+            z: 2
+            visible: win.outlineShown
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: win.outlineWidth
+            reader: page
+            outline: backend.outline
+            keyboardActive: win.outlineKeys
+            onEntryChosen: row => win.chooseOutlineEntry(row)
+        }
+
+        // Over a narrow window the table of contents covers the page; a
+        // click beside it closes it.
+        MouseArea {
+            objectName: "outlineScrim"
+            z: 1
+            anchors.fill: parent
+            visible: win.outlineShown && !win.outlineDocked
+            onClicked: win.stepBack()
+
+            Rectangle {
+                anchors.fill: parent
+                color: Qt.alpha("black", theme.light ? 0.12 : 0.3)
+            }
+        }
+
         ListView {
             id: blocks
             objectName: "blocks"
-            anchors.fill: parent
+            anchors.left: win.outlineShown && win.outlineDocked ? outlinePane.right : parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
             visible: win.hasBlocks
             model: backend.model
             // Only the rows on screen exist, and scrolled-off rows are reused
@@ -136,10 +300,32 @@ ApplicationWindow {
             bottomMargin: Math.round(page.bodySize * 4)
             boundsBehavior: Flickable.StopAtBounds
             keyNavigationEnabled: false
-            onContentHeightChanged: if (holdingEnd.running) win.stickToEnd()
-            onOriginYChanged: if (holdingEnd.running) win.stickToEnd()
-            onMovementStarted: holdingEnd.stop()
+            onContentHeightChanged: {
+                if (holdingEnd.running)
+                    win.stickToEnd()
+                if (holdingRow.running)
+                    Qt.callLater(win.holdRow)
+            }
+            onOriginYChanged: {
+                if (holdingEnd.running)
+                    win.stickToEnd()
+                if (holdingRow.running)
+                    Qt.callLater(win.holdRow)
+            }
+            onMovementStarted: {
+                holdingEnd.stop()
+                holdingRow.stop()
+            }
             ScrollBar.vertical: ScrollBar { }
+
+            // A click in the page gives the keyboard back to the page, so N
+            // and the arrows work after a click out of the search field.
+            TapHandler {
+                onTapped: {
+                    win.outlineKeys = false
+                    blocks.forceActiveFocus()
+                }
+            }
 
             delegate: DelegateChooser {
                 role: "kind"
@@ -230,6 +416,22 @@ ApplicationWindow {
                 color: page.quoteText
                 opacity: 0.75
             }
+        }
+
+        SearchBar {
+            id: searchBar
+            objectName: "searchBar"
+            z: 3
+            visible: win.searchOpen
+            anchors.top: parent.top
+            anchors.right: parent.right
+            anchors.topMargin: 12
+            anchors.rightMargin: 20
+            width: Math.min(implicitWidth, blocks.width - 40)
+            reader: page
+            search: backend.search
+            fromRow: win.topRow
+            onCloseRequested: win.closeSearch()
         }
 
         BusyIndicator {
@@ -332,6 +534,11 @@ ApplicationWindow {
                     { keys: "Shift+Space", action: qsTr("Previous page") },
                     { keys: "G", action: qsTr("Go to the top") },
                     { keys: "Shift+G", action: qsTr("Go to the end") },
+                    { keys: "T", action: qsTr("Show or hide the contents") },
+                    { keys: "/ · Ctrl+F", action: qsTr("Find in the document") },
+                    { keys: "N / Enter", action: qsTr("Next match") },
+                    { keys: "Shift+N", action: qsTr("Previous match") },
+                    { keys: "Esc", action: qsTr("Close the search or the contents") },
                     { keys: "R", action: qsTr("Reload the file") },
                     { keys: "Ctrl+O", action: qsTr("Open a file") },
                     { keys: "Ctrl++ / Ctrl+-", action: qsTr("Larger or smaller text") },

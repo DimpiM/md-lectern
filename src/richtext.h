@@ -12,6 +12,14 @@ namespace RichText {
 // <code> the theme's colors, so the parser never needs to know any.
 inline const QString codeOpenTag = QStringLiteral("<code>");
 
+// A verbatim block as rich text: a <pre> without Qt's default margin, so it
+// lines up with the same block shown as plain text.
+inline const QString preOpenTag = QStringLiteral("<pre style=\"margin:0\">");
+inline const QString preCloseTag = QStringLiteral("</pre>");
+
+// Plain text as such a verbatim block, escaped.
+QString plainPre(const QString &text);
+
 // Escapes text for use between tags or inside a double-quoted attribute.
 QString escape(const QString &text);
 

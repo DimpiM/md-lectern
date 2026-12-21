@@ -46,13 +46,22 @@ QtObject {
     readonly property color zebra: Qt.tint(background, Qt.alpha(text, 0.035))
     readonly property color tableHeader: Qt.tint(background, Qt.alpha(text, 0.08))
     readonly property color link: accent
+    // Search marks: every match quietly, the current one in the accent.
+    // Opaque mixes, since Qt's rich text takes no transparent colors.
+    readonly property color matchBackground: Qt.tint(background, Qt.alpha(accent, 0.32))
+    property color currentMatchText: "black"
 
     // Prepended to every piece of rich text: Qt's rich text takes a style
     // sheet, so inline code and links get the theme without the parser
     // knowing any colors. Inline code is a little smaller, or the monospace
     // font's taller line box pushes its line away from the others, and keeps
     // its runs of spaces, which rich text would otherwise fold into one.
+    readonly property string matchRules: ".match { background-color: " + matchBackground + "; }"
+        + ".current { background-color: " + accent + "; color: " + currentMatchText + "; }"
+    // For verbatim blocks, which carry their own colors and need only the marks.
+    readonly property string matchStyle: "<style>" + matchRules + "</style>"
     readonly property string richTextStyle: "<style>"
+        + matchRules
         + "code { font-family: '" + monoFamily + "'; font-size: " + codeSize + "px; background-color: " + inlineCodeBackground
         + "; color: " + text + "; white-space: pre-wrap; }"
         + "a { color: " + link + "; text-decoration: none; }"

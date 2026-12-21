@@ -86,6 +86,10 @@ QString escape(const QString &text) {
     return text.toHtmlEscaped();
 }
 
+QString plainPre(const QString &text) {
+    return preOpenTag + escape(text) + preCloseTag;
+}
+
 QString decodeEntity(const QString &entity) {
     if (!entity.startsWith(QLatin1Char('&')) || !entity.endsWith(QLatin1Char(';')))
         return entity;
