@@ -1,5 +1,6 @@
 // Tests for the reader view: the block model, the backend, the desktop's
 // text size, and the real window with every block type.
+#include <QBuffer>
 #include <QDir>
 #include <QFile>
 #include <QImage>
@@ -15,6 +16,7 @@
 #include "backend.h"
 #include "blockmodel.h"
 #include "filepicker.h"
+#include "quickitems.h"
 #include "textsize.h"
 #include "theme.h"
 #include "translator.h"
@@ -26,28 +28,8 @@ bool write(const QString &path, const QByteArray &contents) {
     return file.open(QIODevice::WriteOnly) && file.write(contents) == contents.size();
 }
 
-// What a Repeater, ListView or Loader makes isn't a QObject child of the
-// window, so findChild never finds it; walk the items instead.
-QQuickItem *item(QQuickItem *from, const QString &name) {
-    for (auto *child : from->childItems()) {
-        if (child->objectName() == name)
-            return child;
-        if (auto *found = item(child, name))
-            return found;
-    }
-    return nullptr;
-}
-
-// Every item below this one whose QML type name starts with the prefix.
-int countItems(QQuickItem *from, const QByteArray &typePrefix) {
-    int count = 0;
-    for (auto *child : from->childItems()) {
-        if (QByteArray(child->metaObject()->className()).startsWith(typePrefix) && child->isVisible())
-            ++count;
-        count += countItems(child, typePrefix);
-    }
-    return count;
-}
+using QuickItems::countVisible;
+using QuickItems::named;
 
 class FakePicker : public FilePicker {
 public:
@@ -195,25 +177,40 @@ private slots:
             QVERIFY2(names.contains(role), qPrintable(QString::number(role)));
     }
 
-    void modelResolvesImagesAgainstTheDocument() {
-        BlockModel model;
-        model.setDocumentDirectory("/docs/notes");
-        model.setBlocks({image("img/a b.png", "a"), image("/abs/b.png", "b"), image("https://x.org/c.png", "c"),
-                         image("../up%20here.png", "d"), image("javascript:alert(1)", "e")});
-        auto url = [&](int row) { return model.data(model.index(row), BlockModel::ImageUrlRole).toUrl(); };
-        auto remote = [&](int row) { return model.data(model.index(row), BlockModel::ImageRemoteRole).toBool(); };
-        QCOMPARE(url(0).toLocalFile(), QString("/docs/notes/img/a b.png"));
-        QCOMPARE(url(1).toLocalFile(), QString("/abs/b.png"));
-        QCOMPARE(url(2), QUrl("https://x.org/c.png"));
-        QCOMPARE(url(3).toLocalFile(), QString("/docs/up here.png"));
-        QVERIFY(url(4).isEmpty());
-        QVERIFY(!remote(0));
-        QVERIFY(remote(2));
+    void backendDescribesImagesForTheDocument() {
+        QTemporaryDir dir;
+        QImage picture(40, 20, QImage::Format_RGB32);
+        picture.fill(Qt::red);
+        QVERIFY(QDir(dir.path()).mkpath("img"));
+        QVERIFY(picture.save(dir.filePath("img/a b.png")));
+        QBuffer png;
+        QVERIFY(png.open(QIODevice::WriteOnly) && picture.save(&png, "PNG"));
+        const QString embedded = "data:image/png;base64," + QString::fromLatin1(png.data().toBase64());
 
-        QSignalSpy changed(&model, &QAbstractItemModel::dataChanged);
-        model.setDocumentDirectory("/elsewhere");
-        QCOMPARE(changed.size(), 1);
-        QCOMPARE(url(0).toLocalFile(), QString("/elsewhere/img/a b.png"));
+        const BlockList blocks{image("img/a b.png", "a"), image("/abs/b.png", "b"), image("https://x.org/c.png", "c"),
+                               image(embedded, "d"), image("javascript:alert(1)", "e")};
+        const auto images = Backend::describeImages(blocks, dir.filePath("notes.md"), dir.filePath("cache"));
+        const ImageInfo local = images.value("img/a b.png");
+        QCOMPARE(local.shownUrl.toLocalFile(), dir.filePath("img/a b.png"));
+        QCOMPARE(local.size, QSize(40, 20));
+        QCOMPARE(images.value("/abs/b.png").shownUrl.toLocalFile(), QString("/abs/b.png"));
+        // A web image shows nothing until it is asked for.
+        QCOMPARE(images.value("https://x.org/c.png").location.kind, ImageLocation::Kind::Remote);
+        QVERIFY(images.value("https://x.org/c.png").shownUrl.isEmpty());
+        QCOMPARE(images.value(embedded).size, QSize(40, 20));
+        QCOMPARE(images.value("javascript:alert(1)").location.kind, ImageLocation::Kind::Invalid);
+        QVERIFY(images.value("javascript:alert(1)").shownUrl.isEmpty());
+
+        // The model hands them to the view by source.
+        BlockModel model;
+        model.setBlocks(blocks);
+        model.setImages(images);
+        auto role = [&](int row, int role) { return model.data(model.index(row), role); };
+        QCOMPARE(role(0, BlockModel::ImageUrlRole).toUrl(), local.shownUrl);
+        QCOMPARE(role(0, BlockModel::ImageSizeRole).toSize(), QSize(40, 20));
+        QVERIFY(role(2, BlockModel::ImageRemoteRole).toBool());
+        QCOMPARE(role(2, BlockModel::ImageHostRole).toString(), QString("x.org"));
+        QVERIFY(!role(0, BlockModel::ImageRemoteRole).toBool());
     }
 
     void modelUpdatesOnlyWhatChanged() {
@@ -505,12 +502,29 @@ private slots:
         QCOMPARE(backend.errorText(), QString("There is no file chooser to open files with."));
     }
 
-    void backendPassesOnRemoteImageRequests() {
-        Backend backend;
-        QSignalSpy requested(&backend, &Backend::remoteImageRequested);
-        backend.requestRemoteImage("https://example.org/a.png");
-        QCOMPARE(requested.size(), 1);
-        QCOMPARE(requested[0][0].toString(), QString("https://example.org/a.png"));
+    void backendLoadsWebImagesOnlyWhenAsked() {
+        QTemporaryDir dir;
+        // Port 1 refuses at once, so the failure arrives without a network.
+        const QString source = "http://127.0.0.1:1/a.png";
+        QVERIFY(write(dir.filePath("doc.md"), "x"));
+        Backend backend(nullptr, {dir.filePath("mermaid"), dir.filePath("no-mmdc"), dir.filePath("images")});
+        backend.setParser([source](const QString &) { return BlockList{image(source, "remote")}; });
+        backend.open(dir.filePath("doc.md"));
+        QTRY_VERIFY(!backend.loading());
+        BlockModel *model = backend.model();
+        auto role = [&](int role) { return model->data(model->index(0), role); };
+        QVERIFY(role(BlockModel::ImageRemoteRole).toBool());
+        QVERIFY(!role(BlockModel::ImageLoadingRole).toBool());
+
+        backend.requestRemoteImage(source);
+        QVERIFY(role(BlockModel::ImageLoadingRole).toBool());
+        QTRY_VERIFY(!role(BlockModel::ImageErrorRole).toString().isEmpty());
+        QVERIFY(!role(BlockModel::ImageLoadingRole).toBool());
+        QVERIFY(role(BlockModel::ImageUrlRole).toUrl().isEmpty());
+
+        // Only web images are ever fetched.
+        backend.requestRemoteImage("img/local.png");
+        QCOMPARE(model->images().value("img/local.png").loading, false);
     }
 
     void plainTextParserMakesOneParagraph() {
@@ -560,8 +574,9 @@ private slots:
         Theme theme(dir.path());
         TextSize textSize(dir.filePath("shell.toml"), dir.filePath("theme-shell.toml"));
         FakePicker picker;
-        Backend backend(&picker);
+        Backend backend(&picker, {dir.filePath("mermaid"), QFINDTESTDATA("fake-mmdc"), dir.filePath("images")});
         backend.setParser([images](const QString &) { return showcase(images); });
+        backend.setPalette(theme.colors());
 
         QQmlApplicationEngine engine;
         QStringList warnings;
@@ -582,10 +597,10 @@ private slots:
         QVERIFY(QTest::qWaitForWindowActive(window));
 
         // Without a document: the welcome notice.
-        auto *notice = item(window->contentItem(), "notice");
+        auto *notice = named(window->contentItem(), "notice");
         QVERIFY(notice);
         QVERIFY(notice->isVisible());
-        QCOMPARE(item(window->contentItem(), "noticeTitle")->property("text").toString(), QString("MD Quill"));
+        QCOMPARE(named(window->contentItem(), "noticeTitle")->property("text").toString(), QString("MD Quill"));
 
         // Ctrl+O asks the picker.
         QTest::keyClick(window, Qt::Key_O, Qt::ControlModifier);
@@ -593,7 +608,7 @@ private slots:
 
         backend.open(dir.filePath("showcase.md"));
         QTRY_VERIFY(!backend.loading());
-        auto *list = item(window->contentItem(), "blocks");
+        auto *list = named(window->contentItem(), "blocks");
         QVERIFY(list);
         QTRY_VERIFY(list->isVisible());
         QVERIFY(!notice->isVisible());
@@ -602,13 +617,13 @@ private slots:
 
         // Walk the whole document so every block type is made at least once.
         window->resize(900, 2400);
-        QTRY_VERIFY(countItems(list, "HeadingBlock") >= 1);
+        QTRY_VERIFY(countVisible(list, "HeadingBlock") >= 1);
         for (const char *type : {"HeadingBlock", "ParagraphBlock", "ListItemBlock", "CodeBlock", "MermaidBlock",
                                  "TableBlock", "ImageBlock", "RuleBlock", "HtmlBlock"}) {
             int seen = 0;
             QMetaObject::invokeMethod(list, "positionViewAtBeginning");
             for (int step = 0; step < 40 && !seen; ++step) {
-                seen = countItems(list, type);
+                seen = countVisible(list, type);
                 QTest::keyClick(window, Qt::Key_Space);
                 QTest::qWait(30);
             }
@@ -652,7 +667,7 @@ private slots:
         QCOMPARE(backend.zoom(), 0.9);
         QTest::keyClick(window, Qt::Key_0, Qt::ControlModifier);
         QCOMPARE(backend.zoom(), 1.0);
-        QTRY_VERIFY(item(window->contentItem(), "zoomBadge")->isVisible());
+        QTRY_VERIFY(named(window->contentItem(), "zoomBadge")->isVisible());
 
         // R reloads.
         QSignalSpy loading(&backend, &Backend::loadingChanged);
@@ -672,15 +687,23 @@ private slots:
             window->resize(width, 700);
         QTest::qWait(100);
 
-        // A file that went away: the notice says why.
+        // A file that went away: the document stays, and a strip says why.
         QVERIFY(QFile::remove(dir.filePath("showcase.md")));
+        QTRY_VERIFY(named(window->contentItem(), "errorStrip")->isVisible());
+        QCOMPARE(backend.errorText(), QString("showcase.md was deleted. This is the last version that was read."));
         backend.reload();
         QTRY_VERIFY(!backend.loading());
+        QVERIFY(list->isVisible());
+        QVERIFY(!notice->isVisible());
+        QCOMPARE(backend.errorText(), QString("showcase.md does not exist."));
+
+        // Opening a missing file has nothing to keep: the notice says why.
+        backend.open(dir.filePath("missing.md"));
         QTRY_VERIFY(notice->isVisible());
-        QCOMPARE(item(window->contentItem(), "noticeTitle")->property("text").toString(),
+        QCOMPARE(named(window->contentItem(), "noticeTitle")->property("text").toString(),
                  QString("Could not open the file"));
-        QCOMPARE(item(window->contentItem(), "noticeText")->property("text").toString(),
-                 QString("showcase.md does not exist."));
+        QCOMPARE(named(window->contentItem(), "noticeText")->property("text").toString(),
+                 QString("missing.md does not exist."));
 
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);

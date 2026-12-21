@@ -59,20 +59,22 @@ bool isSuccess(int httpStatus) {
     return httpStatus >= 200 && httpStatus < 300;
 }
 
-QString redirectOffTheWebMessage() {
-    return RemoteImageLoader::tr("The image redirected to an address that is not on the web.");
+DeferredMessage redirectOffTheWebMessage() {
+    return [] { return RemoteImageLoader::tr("The image redirected to an address that is not on the web."); };
 }
 
-QString tooLargeMessage(qint64 maximumBytes) {
-    return RemoteImageLoader::tr("The image is larger than %1 MB.").arg(maximumBytes / BytesPerMegabyte);
+DeferredMessage tooLargeMessage(qint64 maximumBytes) {
+    return [maximumBytes] {
+        return RemoteImageLoader::tr("The image is larger than %1 MB.").arg(maximumBytes / BytesPerMegabyte);
+    };
 }
 
-QString notAnImageMessage() {
-    return RemoteImageLoader::tr("The address does not point to an image.");
+DeferredMessage notAnImageMessage() {
+    return [] { return RemoteImageLoader::tr("The address does not point to an image."); };
 }
 
-QString notSavedMessage(const QSaveFile &file) {
-    return RemoteImageLoader::tr("The image could not be saved: %1").arg(file.errorString());
+DeferredMessage notSavedMessage(const QSaveFile &file) {
+    return [reason = file.errorString()] { return RemoteImageLoader::tr("The image could not be saved: %1").arg(reason); };
 }
 
 }
@@ -84,7 +86,7 @@ struct RemoteImageLoader::Download {
     qint64 receivedBytes = 0;
     // Set by fail() before it aborts the reply, so finish() reports why
     // instead of Qt's "Operation canceled".
-    QString failureMessage;
+    DeferredMessage failureMessage;
     QTimer deadline;
     // Closing the window must not quit the app under a half-written image.
     QEventLoopLocker eventLoopLocker;
@@ -123,17 +125,21 @@ void RemoteImageLoader::setTimeout(std::chrono::milliseconds timeout) {
     m_timeout = timeout;
 }
 
-QString RemoteImageLoader::cacheBaseName(const QUrl &url) const {
+QString RemoteImageLoader::cacheBaseName(const QString &cacheDirectory, const QUrl &url) {
     const QByteArray hash = QCryptographicHash::hash(cacheKey(url).toEncoded(), QCryptographicHash::Sha256);
-    return m_cacheDirectory + "/" + QString::fromLatin1(hash.toHex());
+    return cacheDirectory + "/" + QString::fromLatin1(hash.toHex());
 }
 
 QUrl RemoteImageLoader::cachedFile(const QUrl &url) const {
+    return cachedFileIn(m_cacheDirectory, url);
+}
+
+QUrl RemoteImageLoader::cachedFileIn(const QString &cacheDirectory, const QUrl &url) {
     if (!isWebUrl(url))
         return {};
     // Checking each known name rather than listing "<hash>.*" keeps
     // QSaveFile's temporary files, which share the prefix, out of it.
-    const QString baseName = cacheBaseName(url);
+    const QString baseName = cacheBaseName(cacheDirectory, url);
     for (const QString &extension : knownExtensions()) {
         const QString path = baseName + "." + extension;
         if (QFileInfo(path).isFile())
@@ -152,7 +158,7 @@ bool RemoteImageLoader::isLoading(const QUrl &url) const {
 
 void RemoteImageLoader::load(const QUrl &url) {
     if (!isWebUrl(url)) {
-        emit failed(url, tr("Only images from the web (http or https) can be loaded."));
+        emit failed(url, [] { return tr("Only images from the web (http or https) can be loaded."); });
         return;
     }
     const QUrl cached = cachedFile(url);
@@ -163,7 +169,9 @@ void RemoteImageLoader::load(const QUrl &url) {
     if (isLoading(url))
         return;
     if (!QDir().mkpath(m_cacheDirectory)) {
-        emit failed(url, tr("The image cache folder %1 could not be created.").arg(m_cacheDirectory));
+        emit failed(url, [folder = m_cacheDirectory] {
+            return tr("The image cache folder %1 could not be created.").arg(folder);
+        });
         return;
     }
     startDownload(url);
@@ -196,7 +204,7 @@ void RemoteImageLoader::startDownload(const QUrl &url) {
     download->deadline.setInterval(m_timeout);
     connect(&download->deadline, &QTimer::timeout, this, [this, weak] {
         if (const auto alive = weak.lock())
-            fail(*alive, tr("Loading the image took too long."));
+            fail(*alive, [] { return tr("Loading the image took too long."); });
     });
     download->deadline.start();
 }
@@ -224,7 +232,7 @@ bool RemoteImageLoader::openCacheFile(Download &download) {
         return false;
     }
     const QString extension = extensionsByMimeType().value(mimeType, FallbackExtension);
-    download.file = std::make_unique<QSaveFile>(cacheBaseName(download.requestedUrl) + "." + extension);
+    download.file = std::make_unique<QSaveFile>(cacheBaseName(m_cacheDirectory, download.requestedUrl) + "." + extension);
     download.file->setDirectWriteFallback(false);
     if (!download.file->open(QIODevice::WriteOnly)) {
         fail(download, notSavedMessage(*download.file));
@@ -234,7 +242,7 @@ bool RemoteImageLoader::openCacheFile(Download &download) {
 }
 
 void RemoteImageLoader::receive(Download &download) {
-    if (!download.failureMessage.isEmpty())
+    if (download.failureMessage)
         return;
     if (!isSuccess(httpStatusOf(download.reply))) {
         download.reply->readAll();
@@ -253,8 +261,8 @@ void RemoteImageLoader::receive(Download &download) {
         fail(download, notSavedMessage(*download.file));
 }
 
-void RemoteImageLoader::fail(Download &download, const QString &message) {
-    if (!download.failureMessage.isEmpty())
+void RemoteImageLoader::fail(Download &download, const DeferredMessage &message) {
+    if (download.failureMessage)
         return;
     download.failureMessage = message;
     download.deadline.stop();
@@ -269,8 +277,8 @@ void RemoteImageLoader::finish(const QUrl &key) {
     download->deadline.stop();
     download->reply->deleteLater();
 
-    const QString failure = complete(*download);
-    if (!failure.isEmpty()) {
+    const DeferredMessage failure = complete(*download);
+    if (failure) {
         emit failed(download->requestedUrl, failure);
         return;
     }
@@ -280,25 +288,27 @@ void RemoteImageLoader::finish(const QUrl &key) {
 }
 
 // Keeps the finished image in the cache, or says why not.
-QString RemoteImageLoader::complete(Download &download) {
+DeferredMessage RemoteImageLoader::complete(Download &download) {
     // Qt itself stops a redirect to a scheme it can't fetch, before
     // redirected() is raised, with a vague "unknown protocol". Only http and
     // https requests are ever made, so that error can only come from one.
     const QNetworkReply::NetworkError error = download.reply->error();
-    if (download.failureMessage.isEmpty()
+    if (!download.failureMessage
         && (error == QNetworkReply::ProtocolUnknownError || error == QNetworkReply::InsecureRedirectError))
         download.failureMessage = redirectOffTheWebMessage();
-    if (download.failureMessage.isEmpty() && download.reply->error() != QNetworkReply::NoError)
-        download.failureMessage = tr("The image could not be loaded: %1").arg(download.reply->errorString());
+    if (!download.failureMessage && download.reply->error() != QNetworkReply::NoError)
+        download.failureMessage = [reason = download.reply->errorString()] {
+            return tr("The image could not be loaded: %1").arg(reason);
+        };
     const int httpStatus = httpStatusOf(download.reply);
-    if (download.failureMessage.isEmpty() && !isSuccess(httpStatus))
-        download.failureMessage = tr("The server answered with status %1.").arg(httpStatus);
+    if (!download.failureMessage && !isSuccess(httpStatus))
+        download.failureMessage = [httpStatus] { return tr("The server answered with status %1.").arg(httpStatus); };
     // What arrived with the end of the reply, and an empty answer, which
     // never raised readyRead().
     receive(download);
-    if (download.failureMessage.isEmpty() && download.receivedBytes == 0)
+    if (!download.failureMessage && download.receivedBytes == 0)
         download.failureMessage = notAnImageMessage();
-    if (download.failureMessage.isEmpty() && !download.file->commit())
+    if (!download.failureMessage && !download.file->commit())
         download.failureMessage = notSavedMessage(*download.file);
     return download.failureMessage;
 }

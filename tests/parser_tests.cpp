@@ -85,7 +85,7 @@ private slots:
     void headingAnchorsFollowGitHub_data();
     void headingAnchorsFollowGitHub();
     void duplicateHeadingAnchorsAreNumbered();
-    void codeSpansCanBeStyled();
+    void codeSpansAreCodeElements();
     void showcaseParsesCompletely();
     void oneMegabyteParsesQuickly();
 };
@@ -424,11 +424,11 @@ void ParserTests::duplicateHeadingAnchorsAreNumbered() {
     QCOMPARE(fresh.claim(QStringLiteral("Usage")), QStringLiteral("usage"));
 }
 
-void ParserTests::codeSpansCanBeStyled() {
-    const Block block = onlyBlock(parseMarkdown(QStringLiteral("`a` and `b`")));
-    QCOMPARE(RichText::withCodeStyle(block.richText, QStringLiteral("color:#ff0000")),
-             QStringLiteral("<code style=\"color:#ff0000\">a</code> and "
-                            "<code style=\"color:#ff0000\">b</code>"));
+// The view styles code spans with a style sheet for the <code> element, so a
+// span must be exactly that element, and its spaces must reach the view.
+void ParserTests::codeSpansAreCodeElements() {
+    const Block block = onlyBlock(parseMarkdown(QStringLiteral("`a` and `b   c`")));
+    QCOMPARE(block.richText, QStringLiteral("<code>a</code> and <code>b   c</code>"));
 }
 
 void ParserTests::showcaseParsesCompletely() {

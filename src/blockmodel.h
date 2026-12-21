@@ -4,14 +4,44 @@
 #include <QHash>
 #include <QSize>
 #include <QString>
+#include <QUrl>
+#include <utility>
 
 #include "block.h"
+#include "deferredmessage.h"
+#include "imageresolver.h"
+
+// What the view needs to show the images with one source: the backend works
+// it out in the background, so the view never touches the disk or the net.
+struct ImageInfo {
+    ImageLocation location;
+    // What the Image item loads: the local file, the embedded data, or a web
+    // image's cached copy. Empty while a web image waits for its click.
+    QUrl shownUrl;
+    // In pixels, read from the file's header before the view needs it.
+    QSize size;
+    bool loading = false;
+    DeferredMessage error;
+};
+
+// A Mermaid diagram's picture, or why there is none.
+struct DiagramInfo {
+    QUrl svg;
+    DeferredMessage error;
+};
+
+// A code block's colored rich text is the same for every block with the same
+// language and source, so it is kept once by these two.
+using CodeKey = std::pair<QString, QString>;
 
 // The document's blocks as a list model, one row per block, so the view's
 // ListView creates only the rows on screen. Every field of Block is a role;
 // a few roles are derived for the view (the block kind as a word, an image's
-// resolved URL, the text direction, the next block's kind for spacing, and a
-// table's cells in one flat list for a grid, a local image's size).
+// shown URL, size and state, the text direction, the next block's kind for
+// spacing, a table's cells in one flat list for a grid, a code block's colors
+// and a Mermaid block's picture). What the backend works out in the
+// background (images, colors, diagrams) is kept by source rather than by row,
+// so a reload that shifts rows keeps it.
 class BlockModel : public QAbstractListModel {
     Q_OBJECT
     Q_PROPERTY(int count READ rowCount NOTIFY countChanged)
@@ -41,6 +71,12 @@ public:
         NextKindRole,
         TableCellsRole,
         ImageSizeRole,
+        ImageHostRole,
+        ImageLoadingRole,
+        ImageErrorRole,
+        HighlightedCodeRole,
+        DiagramUrlRole,
+        DiagramErrorRole,
     };
 
     explicit BlockModel(QObject *parent = nullptr);
@@ -49,9 +85,6 @@ public:
     QVariant data(const QModelIndex &index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
 
-    // The folder relative image sources are resolved against.
-    void setDocumentDirectory(const QString &directory);
-
     // Replaces every block: for a newly opened document.
     void setBlocks(const BlockList &blocks);
     // Replaces the blocks, but reports only the rows that changed, so a view
@@ -59,11 +92,20 @@ public:
     void updateBlocks(const BlockList &blocks);
 
     const BlockList &blocks() const { return m_blocks; }
-    // Each local image's size in pixels, by its source as written, read in
-    // the background before the view needs it: the view gives an image its
+    // Every image by its source as written. The view gives an image its
     // final height before it has loaded, so nothing below it jumps, and never
     // draws a small image larger than it is.
-    void setImageSizes(const QHash<QString, QSize> &sizes);
+    void setImages(const QHash<QString, ImageInfo> &images);
+    void setImage(const QString &source, const ImageInfo &image);
+    const QHash<QString, ImageInfo> &images() const { return m_images; }
+
+    // Code blocks' rich text; a block not in it shows its source uncolored.
+    void setHighlightedCode(const QHash<CodeKey, QString> &highlighted);
+    void setDiagram(const QString &source, const DiagramInfo &diagram);
+
+    // Messages are translated when read, so after a language switch the
+    // rows showing one read it again.
+    void retranslate();
 
     // The row of the heading with this anchor, or -1.
     int rowOfAnchor(const QString &anchor) const;
@@ -71,18 +113,20 @@ public:
     // Whether two blocks show the same thing.
     static bool sameBlock(const Block &a, const Block &b);
     static QString kindName(BlockType type);
-    // Where an image's source points: a remote URL as written, a local one
-    // against the document's folder, and nothing for other schemes.
-    static QUrl resolveImage(const QString &source, const QString &documentDirectory);
-    static bool isRemoteImage(const QString &source);
+    static CodeKey codeKey(const Block &block) { return {block.codeLanguage, block.plainText}; }
+    static bool sameImage(const ImageInfo &a, const ImageInfo &b);
 
 signals:
     void countChanged();
 
 private:
     static QVariantList tableCells(const Block &block);
+    // Reports the roles as changed for every row of this type that matches.
+    template <typename Matches>
+    void emitChanged(BlockType type, Matches matches, const QList<int> &roles);
 
     BlockList m_blocks;
-    QString m_documentDirectory;
-    QHash<QString, QSize> m_imageSizes;
+    QHash<QString, ImageInfo> m_images;
+    QHash<CodeKey, QString> m_highlighted;
+    QHash<QString, DiagramInfo> m_diagrams;
 };

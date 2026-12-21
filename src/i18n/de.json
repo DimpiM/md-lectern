@@ -2,6 +2,7 @@
   "%1 %": "%1 %",
   "%1 could not be read: %2": "%1 konnte nicht gelesen werden: %2",
   "%1 does not exist.": "%1 gibt es nicht.",
+  "%1 was deleted. This is the last version that was read.": "%1 wurde gelöscht. Das ist der zuletzt gelesene Stand.",
   "%1 – MD Quill": "%1 – MD Quill",
   "All files": "Alle Dateien",
   "Could not listen for the portal file picker response.": "Auf die Antwort der Portal-Dateiauswahl kann nicht gewartet werden.",
@@ -14,6 +15,7 @@
   "Keyboard shortcuts": "Tastenkürzel",
   "Larger or smaller text": "Text größer oder kleiner",
   "Load image": "Bild laden",
+  "Loading the image from %1 …": "Bild wird von %1 geladen …",
   "Loading the image took too long.": "Das Laden des Bildes hat zu lange gedauert.",
   "Markdown files": "Markdown-Dateien",
   "Mermaid diagram": "Mermaid-Diagramm",
@@ -46,5 +48,6 @@
   "The portal file picker failed: %1": "Die Portal-Dateiauswahl ist fehlgeschlagen: %1",
   "The server answered with status %1.": "Der Server antwortete mit Status %1.",
   "There is no file chooser to open files with.": "Es gibt keine Dateiauswahl zum Öffnen von Dateien.",
-  "This file is empty": "Diese Datei ist leer"
+  "This file is empty": "Diese Datei ist leer",
+  "Try again": "Erneut versuchen"
 }

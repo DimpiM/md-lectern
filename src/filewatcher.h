@@ -40,12 +40,16 @@ private:
 
     void scheduleCheck();
     void check();
+    void report(const Snapshot &current);
     void rearm();
     void unwatchAll();
-    Snapshot takeSnapshot() const;
+    // Only reads the file, so it may run on a worker thread.
+    static Snapshot takeSnapshot(const QString &path);
 
     QString m_path;
     Snapshot m_last;
     QFileSystemWatcher m_watcher;
     QTimer m_debounce;
+    bool m_checking = false;
+    bool m_checkAgain = false;
 };

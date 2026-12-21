@@ -50,10 +50,11 @@ QtObject {
     // Prepended to every piece of rich text: Qt's rich text takes a style
     // sheet, so inline code and links get the theme without the parser
     // knowing any colors. Inline code is a little smaller, or the monospace
-    // font's taller line box pushes its line away from the others.
+    // font's taller line box pushes its line away from the others, and keeps
+    // its runs of spaces, which rich text would otherwise fold into one.
     readonly property string richTextStyle: "<style>"
         + "code { font-family: '" + monoFamily + "'; font-size: " + codeSize + "px; background-color: " + inlineCodeBackground
-        + "; color: " + text + "; }"
+        + "; color: " + text + "; white-space: pre-wrap; }"
         + "a { color: " + link + "; text-decoration: none; }"
         + "</style>"
 

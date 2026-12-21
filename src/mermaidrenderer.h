@@ -9,6 +9,8 @@
 #include <QVariantMap>
 #include <memory>
 
+#include "deferredmessage.h"
+
 class QProcess;
 
 // Turns Mermaid source into an SVG file with the mermaid-cli (mmdc), in the
@@ -48,10 +50,12 @@ public:
     static QString cacheKey(const QString &source, const QVariantMap &palette, const QString &version);
     static QString shortenError(const QByteArray &mmdcOutput);
     static QByteArray adaptForQtSvg(const QByteArray &svg);
+    static QString colorSequenceActors(QString svg);
 
 signals:
     void ready(const QString &key, const QString &svgPath);
-    void failed(const QString &key, const QString &message);
+    // Call the message to get it in the current language.
+    void failed(const QString &key, const DeferredMessage &message);
 
 private:
     struct Job;
@@ -63,7 +67,8 @@ private:
     void startJob(Job *job);
     void finishJob(Job *job, int exitCode, bool crashed);
     void timeOutJob(Job *job);
-    void reportFailure(const QString &key, const QString &message);
+    void reportFailure(const QString &key, const DeferredMessage &message);
+    static DeferredMessage drawingFailed(const QString &reason);
     void removeJob(Job *job);
 
     QString m_cacheDirectory;
@@ -76,5 +81,5 @@ private:
     QList<std::shared_ptr<Job>> m_jobs;
     // Diagrams mmdc rejected (a syntax error), so a list view scrolling one
     // back into sight doesn't start Chromium for it again.
-    QHash<QString, QString> m_rejected;
+    QHash<QString, DeferredMessage> m_rejected;
 };

@@ -8,12 +8,14 @@ Rectangle {
 
     property ReaderStyle reader
     property string source
+    // The source colored as rich text; until it arrives, the plain source.
+    property string highlighted
     property string caption
 
     // A fence's text ends with its last line's newline; it isn't a line.
     readonly property string shownText: source.replace(/\n+$/, "")
 
-    implicitHeight: (captionLabel.visible ? captionLabel.height : 0) + scroller.height + 2 * reader.codePadding
+    implicitHeight: scroller.y + scroller.height + reader.codePadding
     radius: theme.radius
     color: reader.codeBackground
     border.width: 1
@@ -43,7 +45,7 @@ Rectangle {
         anchors.topMargin: captionLabel.visible ? 0 : frame.reader.codePadding
         anchors.leftMargin: frame.reader.codePadding
         anchors.rightMargin: frame.reader.codePadding
-        height: code.implicitHeight + (horizontalBar.visible ? horizontalBar.height : 0)
+        height: code.contentHeight + (horizontalBar.visible ? horizontalBar.height : 0)
         contentWidth: code.implicitWidth
         contentHeight: height
         clip: true
@@ -58,8 +60,8 @@ Rectangle {
 
         Text {
             id: code
-            text: frame.shownText
-            textFormat: Text.PlainText
+            text: frame.highlighted !== "" ? frame.highlighted : frame.shownText
+            textFormat: frame.highlighted !== "" ? Text.RichText : Text.PlainText
             font.family: frame.reader.monoFamily
             font.pixelSize: frame.reader.codeSize
             lineHeight: frame.reader.codeLineHeight

@@ -2,6 +2,7 @@
   "%1 %": "%1 %",
   "%1 could not be read: %2": "%1 could not be read: %2",
   "%1 does not exist.": "%1 does not exist.",
+  "%1 was deleted. This is the last version that was read.": "%1 was deleted. This is the last version that was read.",
   "%1 – MD Quill": "%1 – MD Quill",
   "All files": "All files",
   "Could not listen for the portal file picker response.": "Could not listen for the portal file picker response.",
@@ -14,6 +15,7 @@
   "Keyboard shortcuts": "Keyboard shortcuts",
   "Larger or smaller text": "Larger or smaller text",
   "Load image": "Load image",
+  "Loading the image from %1 …": "Loading the image from %1 …",
   "Loading the image took too long.": "Loading the image took too long.",
   "Markdown files": "Markdown files",
   "Mermaid diagram": "Mermaid diagram",
@@ -46,5 +48,6 @@
   "The portal file picker failed: %1": "The portal file picker failed: %1",
   "The server answered with status %1.": "The server answered with status %1.",
   "There is no file chooser to open files with.": "There is no file chooser to open files with.",
-  "This file is empty": "This file is empty"
+  "This file is empty": "This file is empty",
+  "Try again": "Try again"
 }

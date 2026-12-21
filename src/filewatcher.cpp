@@ -4,6 +4,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QtConcurrent/QtConcurrentRun>
+#include <utility>
 
 FileWatcher::FileWatcher(QObject *parent) : QObject(parent) {
     m_debounce.setSingleShot(true);
@@ -24,7 +26,10 @@ void FileWatcher::setPath(const QString &path) {
     m_debounce.stop();
     unwatchAll();
     m_path = absolutePath;
-    m_last = takeSnapshot();
+    // Taken here, before the caller can change the file, so the first
+    // change after watching starts is never mistaken for the starting state.
+    // One file read at open costs what the reader's own load does.
+    m_last = takeSnapshot(m_path);
     rearm();
 }
 
@@ -33,12 +38,28 @@ void FileWatcher::scheduleCheck() {
     m_debounce.start();
 }
 
+// Hashing a large file takes a while, so it runs on a worker thread. One
+// check at a time keeps the snapshots in order; events during a check ask
+// for one more afterwards.
 void FileWatcher::check() {
     rearm();
-    const Snapshot current = takeSnapshot();
-    const Snapshot previous = m_last;
-    m_last = current;
+    if (m_checking) {
+        m_checkAgain = true;
+        return;
+    }
+    m_checking = true;
+    QtConcurrent::run(&FileWatcher::takeSnapshot, m_path)
+        .then(this, [this, path = m_path](const Snapshot &current) {
+            m_checking = false;
+            if (path == m_path)
+                report(current);
+            if (std::exchange(m_checkAgain, false))
+                check();
+        });
+}
 
+void FileWatcher::report(const Snapshot &current) {
+    const Snapshot previous = std::exchange(m_last, current);
     if (previous.exists && !current.exists)
         emit removed();
     else if (current.exists && (!previous.exists || current.contentHash != previous.contentHash))
@@ -78,12 +99,12 @@ void FileWatcher::unwatchAll() {
         m_watcher.removePaths(watched);
 }
 
-FileWatcher::Snapshot FileWatcher::takeSnapshot() const {
+FileWatcher::Snapshot FileWatcher::takeSnapshot(const QString &path) {
     Snapshot snapshot;
-    if (m_path.isEmpty())
+    if (path.isEmpty())
         return snapshot;
 
-    QFile file(m_path);
+    QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
         // A file that exists but cannot be read still counts as present, so a
         // permission change is not mistaken for a deletion.
@@ -96,7 +117,7 @@ FileWatcher::Snapshot FileWatcher::takeSnapshot() const {
     // the text unchanged and catches same-size edits within one mtime tick.
     QCryptographicHash hash(QCryptographicHash::Sha256);
     if (!hash.addData(&file))
-        qWarning("FileWatcher: cannot read %s", qUtf8Printable(m_path));
+        qWarning("FileWatcher: cannot read %s", qUtf8Printable(path));
     snapshot.contentHash = hash.result();
     return snapshot;
 }

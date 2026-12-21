@@ -5,6 +5,8 @@
 #include <QObject>
 #include <QUrl>
 
+#include "deferredmessage.h"
+
 #include <chrono>
 #include <memory>
 
@@ -36,6 +38,9 @@ public:
     Q_INVOKABLE bool isCached(const QUrl &url) const;
     // The cached copy as a "file:" URL, or an empty URL when there is none.
     Q_INVOKABLE QUrl cachedFile(const QUrl &url) const;
+    // The same, for any cache folder. It only reads the disk, so a worker
+    // thread may ask it while a document loads.
+    static QUrl cachedFileIn(const QString &cacheDirectory, const QUrl &url);
     Q_INVOKABLE bool isLoading(const QUrl &url) const;
 
     int revision() const;
@@ -48,8 +53,8 @@ public:
 
 signals:
     void ready(const QUrl &url, const QUrl &localFile);
-    // The message is translated, ready to show to the reader.
-    void failed(const QUrl &url, const QString &message);
+    // Call the message to get it in the current language.
+    void failed(const QUrl &url, const DeferredMessage &message);
     void revisionChanged();
 
 private:
@@ -59,10 +64,10 @@ private:
     void receive(Download &download);
     void verifyRedirect(Download &download, const QUrl &target);
     void finish(const QUrl &key);
-    QString complete(Download &download);
-    void fail(Download &download, const QString &message);
+    DeferredMessage complete(Download &download);
+    void fail(Download &download, const DeferredMessage &message);
     bool openCacheFile(Download &download);
-    QString cacheBaseName(const QUrl &url) const;
+    static QString cacheBaseName(const QString &cacheDirectory, const QUrl &url);
 
     QString m_cacheDirectory;
     qint64 m_maximumBytes = DefaultMaximumBytes;

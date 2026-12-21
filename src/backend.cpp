@@ -1,5 +1,6 @@
 #include "backend.h"
 
+#include <QBuffer>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
@@ -17,33 +18,73 @@ namespace {
 const QStringList markdownSuffixes{"md", "markdown", "mdown", "mkd", "mkdn"};
 const QStringList desktopSchemes{"http", "https", "mailto"};
 
-// Only the image headers are read, so this stays cheap for large images.
-QHash<QString, QSize> readImageSizes(const BlockList &blocks, const QString &directory) {
-    QHash<QString, QSize> sizes;
+// The bytes of a "data:image/...;base64,..." URL.
+QByteArray embeddedBytes(const QUrl &url) {
+    const QString path = url.path(QUrl::FullyEncoded);
+    const qsizetype comma = path.indexOf(',');
+    if (comma < 0)
+        return {};
+    const QByteArray payload = QByteArray::fromPercentEncoding(path.mid(comma + 1).toLatin1());
+    const bool base64 = path.left(comma).endsWith(";base64", Qt::CaseInsensitive);
+    return base64 ? QByteArray::fromBase64(payload) : payload;
+}
+
+// Only the image header is read, so this stays cheap for large images.
+QSize imageSize(QImageReader &reader) {
+    reader.setAutoTransform(true);
+    const QSize size = reader.size();
+    if (!size.isValid())
+        return {};
+    return reader.transformation() & QImageIOHandler::TransformationRotate90 ? size.transposed() : size;
+}
+
+QSize fileImageSize(const QUrl &file) {
+    QImageReader reader(file.toLocalFile());
+    return imageSize(reader);
+}
+
+QSize embeddedImageSize(const QUrl &url) {
+    QByteArray bytes = embeddedBytes(url);
+    QBuffer buffer(&bytes);
+    QImageReader reader(&buffer);
+    return imageSize(reader);
+}
+
+QHash<CodeKey, QString> highlightCode(const BlockList &blocks, const QVariantMap &palette,
+                                      CodeHighlighter &highlighter) {
+    highlighter.setPalette(palette);
+    QHash<CodeKey, QString> highlighted;
     for (const Block &block : blocks) {
-        if (block.type != BlockType::Image || sizes.contains(block.imageSource))
-            continue;
-        const QUrl url = BlockModel::resolveImage(block.imageSource, directory);
-        if (!url.isLocalFile())
-            continue;
-        QImageReader reader(url.toLocalFile());
-        reader.setAutoTransform(true);
-        if (const QSize size = reader.size(); size.isValid())
-            sizes.insert(block.imageSource, reader.transformation() & QImageIOHandler::TransformationRotate90
-                                                ? size.transposed() : size);
+        const CodeKey key = BlockModel::codeKey(block);
+        if (block.type == BlockType::Code && !highlighted.contains(key))
+            highlighted.insert(key, highlighter.highlight(block.plainText, block.codeLanguage));
     }
-    return sizes;
+    return highlighted;
 }
 
 } // namespace
 
-Backend::Backend(FilePicker *picker, QObject *parent)
-    : QObject(parent), m_picker(picker), m_urlOpener([](const QUrl &url) { QDesktopServices::openUrl(url); }) {
+Backend::Backend(FilePicker *picker, const Locations &locations, QObject *parent)
+    : QObject(parent), m_picker(picker), m_urlOpener([](const QUrl &url) { QDesktopServices::openUrl(url); }),
+      m_imageCache(locations.imageCache.isEmpty() ? RemoteImageLoader::defaultCacheDirectory() : locations.imageCache),
+      m_mermaid(locations.mermaidCache, locations.mmdc), m_images(m_imageCache) {
+    // One thread runs every load and recoloring in the order they were asked
+    // for, and is the only one to use the highlighter.
+    m_pool.setMaxThreadCount(1);
     if (m_picker) {
         connect(m_picker, &FilePicker::openSelected, this, [this](const QUrl &url) { open(url.toString()); });
         connect(m_picker, &FilePicker::failed, this,
                 [this](const QString &message) { setError(Error::PickerFailed, message); });
     }
+    connect(&m_watcher, &FileWatcher::changed, this, &Backend::reload);
+    connect(&m_watcher, &FileWatcher::removed, this, [this] { setError(Error::Removed); });
+    connect(&m_mermaid, &MermaidRenderer::ready, this, [this](const QString &key, const QString &svgPath) {
+        showDiagram(key, {QUrl::fromLocalFile(svgPath), {}});
+    });
+    connect(&m_mermaid, &MermaidRenderer::failed, this,
+            [this](const QString &key, const DeferredMessage &message) { showDiagram(key, {{}, message}); });
+    connect(&m_images, &RemoteImageLoader::ready, this, &Backend::showRemoteImage);
+    connect(&m_images, &RemoteImageLoader::failed, this, &Backend::failRemoteImage);
 }
 
 QString Backend::title() const {
@@ -59,6 +100,8 @@ QString Backend::errorText() const {
         return tr("%1 does not exist.").arg(name);
     case Error::Unreadable:
         return tr("%1 could not be read: %2").arg(name, m_errorDetail);
+    case Error::Removed:
+        return tr("%1 was deleted. This is the last version that was read.").arg(name);
     case Error::NoPicker:
         return tr("There is no file chooser to open files with.");
     case Error::PickerFailed:
@@ -85,6 +128,22 @@ void Backend::setUrlOpener(UrlOpener opener) {
     m_urlOpener = std::move(opener);
 }
 
+void Backend::setPalette(const QVariantMap &palette) {
+    if (palette == m_palette)
+        return;
+    m_palette = palette;
+    if (m_loading)
+        m_recolorAfterLoad = true;
+    else if (m_model.rowCount() > 0)
+        recolorCode();
+    requestDiagrams();
+}
+
+void Backend::retranslate() {
+    emit errorTextChanged();
+    m_model.retranslate();
+}
+
 void Backend::open(const QString &pathOrUrl) {
     const QUrl url(pathOrUrl);
     const QString path = url.isLocalFile() ? url.toLocalFile() : pathOrUrl;
@@ -95,8 +154,10 @@ void Backend::open(const QString &pathOrUrl) {
         reload();
         return;
     }
+    // The old file's error names the old file.
+    setError(Error::None);
     m_filePath = absolute;
-    m_model.setDocumentDirectory(documentDirectory());
+    m_watcher.setPath(m_filePath);
     emit filePathChanged();
     load(false);
 }
@@ -117,7 +178,8 @@ void Backend::pickFile() {
 void Backend::load(bool keepPosition) {
     const int generation = ++m_generation;
     setLoading(true);
-    QtConcurrent::run([path = m_filePath, directory = documentDirectory(), parser = m_parser] {
+    QtConcurrent::run(&m_pool, [path = m_filePath, parser = m_parser, palette = m_palette,
+                                imageCache = m_imageCache, highlighter = &m_highlighter] {
         LoadResult result;
         QFile file(path);
         if (!file.exists()) {
@@ -127,7 +189,8 @@ void Backend::load(bool keepPosition) {
             result.detail = file.errorString();
         } else {
             result.blocks = parser(QString::fromUtf8(file.readAll()));
-            result.imageSizes = readImageSizes(result.blocks, directory);
+            result.images = describeImages(result.blocks, path, imageCache);
+            result.highlighted = highlightCode(result.blocks, palette, *highlighter);
         }
         return result;
     }).then(this, [this, generation, keepPosition](const LoadResult &result) {
@@ -138,20 +201,134 @@ void Backend::load(bool keepPosition) {
 
 void Backend::finishLoad(const LoadResult &result, bool keepPosition) {
     if (result.error != Error::None) {
-        m_model.setBlocks({});
+        // A reload that fails keeps what the reader was looking at.
+        if (!keepPosition)
+            m_model.setBlocks({});
         m_pendingAnchor.clear();
         setError(result.error, result.detail);
     } else {
         setError(Error::None);
-        m_model.setImageSizes(result.imageSizes);
+        // A web image being fetched, or one that failed, keeps saying so.
+        QHash<QString, ImageInfo> images = result.images;
+        for (auto it = images.begin(); it != images.end(); ++it) {
+            const ImageInfo previous = m_model.images().value(it.key());
+            if (it->shownUrl.isEmpty() && previous.location.url == it->location.url) {
+                it->loading = previous.loading;
+                it->error = previous.error;
+            }
+        }
+        m_model.setImages(images);
+        m_model.setHighlightedCode(result.highlighted);
         if (keepPosition)
             m_model.updateBlocks(result.blocks);
         else
             m_model.setBlocks(result.blocks);
+        requestDiagrams();
         if (!m_pendingAnchor.isEmpty())
             jumpToAnchor(std::exchange(m_pendingAnchor, QString()));
     }
     setLoading(false);
+    if (std::exchange(m_recolorAfterLoad, false))
+        recolorCode();
+}
+
+void Backend::recolorCode() {
+    QtConcurrent::run(&m_pool, [blocks = m_model.blocks(), palette = m_palette, highlighter = &m_highlighter] {
+        return highlightCode(blocks, palette, *highlighter);
+    }).then(this, [this](const QHash<CodeKey, QString> &highlighted) { m_model.setHighlightedCode(highlighted); });
+}
+
+// Every diagram is asked for as soon as the document is shown, in document
+// order, so the first ones are ready first. Until a new picture arrives, a
+// diagram keeps the one it had, so a theme switch doesn't flash its source.
+void Backend::requestDiagrams() {
+    m_diagramSources.clear();
+    for (const Block &block : m_model.blocks()) {
+        if (block.type != BlockType::Mermaid)
+            continue;
+        const QString key = m_mermaid.key(block.plainText, m_palette);
+        if (m_diagramSources.contains(key))
+            continue;
+        m_diagramSources.insert(key, block.plainText);
+        if (const QString path = m_mermaid.request(block.plainText, m_palette); !path.isEmpty())
+            showDiagram(key, {QUrl::fromLocalFile(path), {}});
+    }
+}
+
+void Backend::showDiagram(const QString &key, const DiagramInfo &diagram) {
+    const auto source = m_diagramSources.constFind(key);
+    if (source != m_diagramSources.constEnd())
+        m_model.setDiagram(*source, diagram);
+}
+
+void Backend::requestRemoteImage(const QString &source) {
+    ImageInfo image = m_model.images().value(source);
+    if (image.location.kind != ImageLocation::Kind::Remote)
+        return;
+    image.loading = true;
+    image.error = {};
+    m_model.setImage(source, image);
+    m_images.load(image.location.url);
+}
+
+// The picture's size is read off the GUI thread, like every other image's,
+// before the view is told, so the row has its final height at once.
+void Backend::showRemoteImage(const QUrl &url, const QUrl &localFile) {
+    QtConcurrent::run([localFile] { return fileImageSize(localFile); }).then(this, [this, url, localFile](QSize size) {
+        const QHash<QString, ImageInfo> images = m_model.images();
+        for (auto it = images.cbegin(); it != images.cend(); ++it) {
+            if (it->location.url != url)
+                continue;
+            ImageInfo image = *it;
+            image.shownUrl = localFile;
+            image.size = size;
+            image.loading = false;
+            m_model.setImage(it.key(), image);
+        }
+    });
+}
+
+void Backend::failRemoteImage(const QUrl &url, const DeferredMessage &message) {
+    const QHash<QString, ImageInfo> images = m_model.images();
+    for (auto it = images.cbegin(); it != images.cend(); ++it) {
+        if (it->location.url != url)
+            continue;
+        ImageInfo image = *it;
+        image.loading = false;
+        image.error = message;
+        m_model.setImage(it.key(), image);
+    }
+}
+
+QHash<QString, ImageInfo> Backend::describeImages(const BlockList &blocks, const QString &markdownFilePath,
+                                                  const QString &imageCache) {
+    QHash<QString, ImageInfo> images;
+    for (const Block &block : blocks) {
+        if (block.type != BlockType::Image || images.contains(block.imageSource))
+            continue;
+        ImageInfo image;
+        image.location = ImageResolver::resolve(block.imageSource, markdownFilePath);
+        switch (image.location.kind) {
+        case ImageLocation::Kind::Local:
+            image.shownUrl = image.location.url;
+            image.size = fileImageSize(image.shownUrl);
+            break;
+        case ImageLocation::Kind::Embedded:
+            image.shownUrl = image.location.url;
+            image.size = embeddedImageSize(image.shownUrl);
+            break;
+        case ImageLocation::Kind::Remote:
+            // Fetched before, so it shows without asking the net again.
+            image.shownUrl = RemoteImageLoader::cachedFileIn(imageCache, image.location.url);
+            if (!image.shownUrl.isEmpty())
+                image.size = fileImageSize(image.shownUrl);
+            break;
+        case ImageLocation::Kind::Invalid:
+            break;
+        }
+        images.insert(block.imageSource, image);
+    }
+    return images;
 }
 
 void Backend::openLink(const QString &href) {
@@ -177,10 +354,6 @@ void Backend::openLink(const QString &href) {
     }
     m_pendingAnchor = anchor;
     open(path);
-}
-
-void Backend::requestRemoteImage(const QString &url) {
-    emit remoteImageRequested(url);
 }
 
 void Backend::jumpToAnchor(const QString &anchor) {

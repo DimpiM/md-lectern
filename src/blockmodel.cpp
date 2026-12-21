@@ -1,6 +1,5 @@
 #include "blockmodel.h"
 
-#include <QDir>
 #include <QUrl>
 #include <utility>
 
@@ -65,6 +64,12 @@ QHash<int, QByteArray> BlockModel::roleNames() const {
         {NextKindRole, "nextKind"},
         {TableCellsRole, "tableCells"},
         {ImageSizeRole, "imageSize"},
+        {ImageHostRole, "imageHost"},
+        {ImageLoadingRole, "imageLoading"},
+        {ImageErrorRole, "imageError"},
+        {HighlightedCodeRole, "highlightedCode"},
+        {DiagramUrlRole, "diagramUrl"},
+        {DiagramErrorRole, "diagramError"},
     };
 }
 
@@ -142,11 +147,27 @@ QVariant BlockModel::data(const QModelIndex &index, int role) const {
     case ImageTitleRole:
         return block.imageTitle;
     case ImageUrlRole:
-        return resolveImage(block.imageSource, m_documentDirectory);
+        return m_images.value(block.imageSource).shownUrl;
     case ImageRemoteRole:
-        return isRemoteImage(block.imageSource);
+        return m_images.value(block.imageSource).location.kind == ImageLocation::Kind::Remote;
     case ImageSizeRole:
-        return m_imageSizes.value(block.imageSource);
+        return m_images.value(block.imageSource).size;
+    case ImageHostRole:
+        return m_images.value(block.imageSource).location.url.host();
+    case ImageLoadingRole:
+        return m_images.value(block.imageSource).loading;
+    case ImageErrorRole: {
+        const DeferredMessage error = m_images.value(block.imageSource).error;
+        return error ? error() : QString();
+    }
+    case HighlightedCodeRole:
+        return m_highlighted.value(codeKey(block));
+    case DiagramUrlRole:
+        return m_diagrams.value(block.plainText).svg;
+    case DiagramErrorRole: {
+        const DeferredMessage error = m_diagrams.value(block.plainText).error;
+        return error ? error() : QString();
+    }
     case RightToLeftRole:
         return block.plainText.isRightToLeft();
     case NextKindRole:
@@ -177,48 +198,64 @@ QVariantList BlockModel::tableCells(const Block &block) {
     return cells;
 }
 
-bool BlockModel::isRemoteImage(const QString &source) {
-    const QString scheme = QUrl(source).scheme();
-    return scheme == "http" || scheme == "https";
+namespace {
+const QList<int> imageRoles{BlockModel::ImageUrlRole, BlockModel::ImageRemoteRole, BlockModel::ImageSizeRole,
+                            BlockModel::ImageHostRole, BlockModel::ImageLoadingRole, BlockModel::ImageErrorRole};
+const QList<int> diagramRoles{BlockModel::DiagramUrlRole, BlockModel::DiagramErrorRole};
+} // namespace
+
+template <typename Matches>
+void BlockModel::emitChanged(BlockType type, Matches matches, const QList<int> &roles) {
+    for (qsizetype row = 0; row < m_blocks.size(); ++row)
+        if (m_blocks[row].type == type && matches(m_blocks[row]))
+            emit dataChanged(index(int(row)), index(int(row)), roles);
 }
 
-// Local images resolve against the document's folder, so `img/a.png` works
-// wherever the reader was started. A remote image's URL stays as written;
-// the view only loads it once the user asks.
-QUrl BlockModel::resolveImage(const QString &source, const QString &documentDirectory) {
-    const QUrl url(source);
-    if (source.isEmpty() || isRemoteImage(source))
-        return url;
-    if (QDir::isAbsolutePath(source))
-        return QUrl::fromLocalFile(source);
-    if (!url.scheme().isEmpty() && url.scheme() != "file")
-        return {};
-    return QUrl::fromLocalFile(documentDirectory + '/').resolved(url);
+void BlockModel::setImages(const QHash<QString, ImageInfo> &images) {
+    const QHash<QString, ImageInfo> old = std::exchange(m_images, images);
+    emitChanged(
+        BlockType::Image,
+        [&](const Block &block) { return !sameImage(old.value(block.imageSource), images.value(block.imageSource)); },
+        imageRoles);
 }
 
-void BlockModel::setImageSizes(const QHash<QString, QSize> &sizes) {
-    if (sizes == m_imageSizes)
-        return;
-    const QHash<QString, QSize> old = std::exchange(m_imageSizes, sizes);
-    for (qsizetype row = 0; row < m_blocks.size(); ++row) {
-        const QString &source = m_blocks[row].imageSource;
-        if (m_blocks[row].type == BlockType::Image && old.value(source) != sizes.value(source))
-            emit dataChanged(index(int(row)), index(int(row)), {ImageSizeRole});
-    }
+bool BlockModel::sameImage(const ImageInfo &a, const ImageInfo &b) {
+    const QString errorA = a.error ? a.error() : QString(), errorB = b.error ? b.error() : QString();
+    return a.location.kind == b.location.kind && a.location.url == b.location.url && a.shownUrl == b.shownUrl
+        && a.size == b.size && a.loading == b.loading && errorA == errorB;
 }
 
-void BlockModel::setDocumentDirectory(const QString &directory) {
-    if (directory == m_documentDirectory)
-        return;
-    m_documentDirectory = directory;
-    if (!m_blocks.isEmpty())
-        emit dataChanged(index(0), index(rowCount() - 1), {ImageUrlRole});
+void BlockModel::setImage(const QString &source, const ImageInfo &image) {
+    m_images.insert(source, image);
+    emitChanged(BlockType::Image, [&source](const Block &block) { return block.imageSource == source; }, imageRoles);
+}
+
+void BlockModel::setHighlightedCode(const QHash<CodeKey, QString> &highlighted) {
+    const QHash<CodeKey, QString> old = std::exchange(m_highlighted, highlighted);
+    emitChanged(BlockType::Code,
+                [&](const Block &block) { return old.value(codeKey(block)) != highlighted.value(codeKey(block)); },
+                {HighlightedCodeRole});
+}
+
+void BlockModel::setDiagram(const QString &source, const DiagramInfo &diagram) {
+    m_diagrams.insert(source, diagram);
+    emitChanged(BlockType::Mermaid, [&source](const Block &block) { return block.plainText == source; },
+                diagramRoles);
+}
+
+void BlockModel::retranslate() {
+    auto hasImageError = [this](const Block &block) { return bool(m_images.value(block.imageSource).error); };
+    auto hasDiagramError = [this](const Block &block) { return bool(m_diagrams.value(block.plainText).error); };
+    emitChanged(BlockType::Image, hasImageError, {ImageErrorRole});
+    emitChanged(BlockType::Mermaid, hasDiagramError, {DiagramErrorRole});
 }
 
 void BlockModel::setBlocks(const BlockList &blocks) {
     const bool countChanges = blocks.size() != m_blocks.size();
     beginResetModel();
     m_blocks = blocks;
+    // Another document's diagrams; its own are asked for once it is shown.
+    m_diagrams.clear();
     endResetModel();
     if (countChanges)
         emit countChanged();

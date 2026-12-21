@@ -8,9 +8,8 @@
 // a block's rich text can ever contain.
 namespace RichText {
 
-// The exact tag that opens an inline code span. Document text is always
-// escaped, so this string only ever appears where the parser put it, and the
-// view can find it to give code spans the theme's colors (see withCodeStyle).
+// The exact tag that opens an inline code span. The view's style sheet gives
+// <code> the theme's colors, so the parser never needs to know any.
 inline const QString codeOpenTag = QStringLiteral("<code>");
 
 // Escapes text for use between tags or inside a double-quoted attribute.
@@ -27,10 +26,5 @@ QString decodeEntity(const QString &entity);
 // file:, protocol-relative "//host") stays plain text, so a document cannot
 // make the reader run or open something by clicking.
 bool isSafeLinkTarget(const QString &href);
-
-// Returns richText with every inline code span carrying the given CSS, e.g.
-// "color:#f38ba8;background-color:#313244", so the view can tint code spans
-// from the live theme without the parser knowing any colors.
-QString withCodeStyle(const QString &richText, const QString &css);
 
 } // namespace RichText

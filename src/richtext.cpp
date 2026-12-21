@@ -111,10 +111,4 @@ bool isSafeLinkTarget(const QString &href) {
            || name == QLatin1String("mailto");
 }
 
-QString withCodeStyle(const QString &richText, const QString &css) {
-    QString styled = richText;
-    return styled.replace(codeOpenTag,
-                          QStringLiteral("<code style=\"%1\">").arg(escape(css)));
-}
-
 } // namespace RichText

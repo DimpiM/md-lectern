@@ -210,7 +210,7 @@ private slots:
         loader.load(server.url("/nothing.png"));
         QTRY_VERIFY(settled(ready, failed));
         QCOMPARE(ready.count(), 0);
-        QVERIFY(!failed.first().at(1).toString().isEmpty());
+        QVERIFY(!failed.first().at(1).value<DeferredMessage>()().isEmpty());
         QVERIFY(!loader.isCached(server.url("/nothing.png")));
         QVERIFY(QDir(cache.path()).isEmpty());
     }
@@ -228,7 +228,7 @@ private slots:
         loader.load(server.url("/big.png"));
         QTRY_VERIFY(settled(ready, failed));
         QCOMPARE(ready.count(), 0);
-        QVERIFY(failed.first().at(1).toString().contains("larger than"));
+        QVERIFY(failed.first().at(1).value<DeferredMessage>()().contains("larger than"));
         QVERIFY(QDir(cache.path()).isEmpty());
     }
 
@@ -245,7 +245,7 @@ private slots:
         loader.load(server.url("/endless.png"));
         QTRY_VERIFY(settled(ready, failed));
         QCOMPARE(ready.count(), 0);
-        QVERIFY(failed.first().at(1).toString().contains("larger than"));
+        QVERIFY(failed.first().at(1).value<DeferredMessage>()().contains("larger than"));
         QVERIFY(QDir(cache.path()).isEmpty());
     }
 
@@ -261,7 +261,7 @@ private slots:
         loader.load(server.url("/page.png"));
         QTRY_VERIFY(settled(ready, failed));
         QCOMPARE(ready.count(), 0);
-        QVERIFY(failed.first().at(1).toString().contains("not point to an image"));
+        QVERIFY(failed.first().at(1).value<DeferredMessage>()().contains("not point to an image"));
         QVERIFY(QDir(cache.path()).isEmpty());
     }
 
@@ -276,7 +276,7 @@ private slots:
         loader.load(server.url("/sneaky.png"));
         QTRY_VERIFY(settled(ready, failed));
         QCOMPARE(ready.count(), 0);
-        QVERIFY(failed.first().at(1).toString().contains("not on the web"));
+        QVERIFY(failed.first().at(1).value<DeferredMessage>()().contains("not on the web"));
         QVERIFY(QDir(cache.path()).isEmpty());
     }
 
@@ -311,7 +311,7 @@ private slots:
         loader.load(server.url("/slow.png"));
         QTRY_VERIFY(settled(ready, failed));
         QCOMPARE(ready.count(), 0);
-        QVERIFY(failed.first().at(1).toString().contains("too long"));
+        QVERIFY(failed.first().at(1).value<DeferredMessage>()().contains("too long"));
         QVERIFY(!loader.isLoading(server.url("/slow.png")));
     }
 

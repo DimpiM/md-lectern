@@ -13,6 +13,7 @@
 #include <QUrl>
 
 #include "backend.h"
+#include "markdownparser.h"
 #include "portalfilepicker.h"
 #include "textsize.h"
 #include "theme.h"
@@ -47,6 +48,9 @@ int main(int argc, char *argv[]) {
     TextSize textSize;
     PortalFilePicker picker;
     Backend backend(&picker);
+    backend.setParser(parseMarkdown);
+    backend.setPalette(theme.colors());
+    QObject::connect(&theme, &Theme::changed, &backend, [&theme, &backend] { backend.setPalette(theme.colors()); });
     QObject::connect(&translator, &Translator::changed, &backend, &Backend::retranslate);
 
     QQmlApplicationEngine engine;

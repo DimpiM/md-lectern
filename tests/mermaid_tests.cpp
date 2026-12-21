@@ -99,13 +99,26 @@ private slots:
             "<text x=\"5\" y=\"6\">plain &amp; kept</text></g></svg>";
         QCOMPARE(MermaidRenderer::adaptForQtSvg(svg),
                  QByteArray("<svg><g>"
-                            "<text text-anchor=\"middle\" style=\"\" xml:space=\"preserve\" x=\"0\" y=\"16\">"
+                            "<text text-anchor=\"middle\" style=\"\" xml:space=\"preserve\" font-size=\"16\" x=\"0\" y=\"16\">"
                             "<tspan class=\"text-inner-tspan\">Line</tspan><tspan class=\"text-inner-tspan\"> one</tspan></text>"
-                            "<text text-anchor=\"middle\" style=\"\" xml:space=\"preserve\" x=\"0\" y=\"33.6\">"
+                            "<text text-anchor=\"middle\" style=\"\" xml:space=\"preserve\" font-size=\"16\" x=\"0\" y=\"33.6\">"
                             "<tspan class=\"text-inner-tspan\">two</tspan></text>"
                             "<text x=\"5\" y=\"6\">plain &amp; kept</text></g></svg>"));
         const QByteArray untouched = "<svg><text x=\"1\" y=\"2\"><tspan dy=\"0\">Bob</tspan></text></svg>";
         QCOMPARE(MermaidRenderer::adaptForQtSvg(untouched), untouched);
+    }
+
+    void sequenceActorsTakeTheThemeColors() {
+        const QString style = "<style>#m .actor{stroke:#e68e0d;fill:#2a2a2a;}#m text.actor&gt;tspan{fill:#bebebe;}</style>";
+        const QString svg = style
+                            + "<rect x=\"0\" fill=\"#eaeaea\" stroke=\"#666\" width=\"150\" class=\"actor actor-top\"/>"
+                              "<text x=\"75\" y=\"32.5\" dominant-baseline=\"central\" class=\"actor actor-box\"><tspan>A</tspan></text>"
+                              "<rect fill=\"#123456\" stroke=\"#654321\" class=\"note\"/>";
+        QCOMPARE(MermaidRenderer::colorSequenceActors(svg),
+                 style
+                     + "<rect x=\"0\" fill=\"#2a2a2a\" stroke=\"#e68e0d\" width=\"150\" class=\"actor actor-top\"/>"
+                       "<text x=\"75\" y=\"38.1\" fill=\"#bebebe\" class=\"actor actor-box\"><tspan>A</tspan></text>"
+                       "<rect fill=\"#123456\" stroke=\"#654321\" class=\"note\"/>");
     }
 
     void rendersOnceThenAnswersFromTheCache() {
@@ -164,14 +177,14 @@ private slots:
         QVERIFY(renderer.request(source, darkPalette()).isEmpty());
         QVERIFY(failed.wait(RENDER_WAIT_MS));
         QCOMPARE(failed.first().at(0).toString(), renderer.key(source, darkPalette()));
-        const QString message = failed.first().at(1).toString();
+        const QString message = failed.first().at(1).value<DeferredMessage>()();
         QVERIFY2(message.contains("Parse error on line 2"), qPrintable(message));
         QVERIFY2(!message.contains("renderMermaid"), qPrintable(message));
 
         // Scrolling back to the diagram must not start Chromium again.
         QVERIFY(renderer.request(source, darkPalette()).isEmpty());
         QVERIFY(failed.wait(RENDER_WAIT_MS));
-        QCOMPARE(failed.at(1).at(1).toString(), message);
+        QCOMPARE(failed.at(1).at(1).value<DeferredMessage>()(), message);
         QCOMPARE(starts(), 1);
         QVERIFY(QDir(cache()).entryList({"*.svg"}).isEmpty());
     }
@@ -181,7 +194,7 @@ private slots:
         QSignalSpy failed(&renderer, &MermaidRenderer::failed);
         renderer.request("graph TD; fake:empty", darkPalette());
         QVERIFY(failed.wait(RENDER_WAIT_MS));
-        QVERIFY(failed.first().at(1).toString().contains("no SVG"));
+        QVERIFY(failed.first().at(1).value<DeferredMessage>()().contains("no SVG"));
     }
 
     void missingMmdcSaysHowToInstallIt() {
@@ -191,7 +204,7 @@ private slots:
         // Never from inside request(), so a caller can connect afterwards.
         QCOMPARE(failed.size(), 0);
         QVERIFY(failed.wait(RENDER_WAIT_MS));
-        const QString message = failed.first().at(1).toString();
+        const QString message = failed.first().at(1).value<DeferredMessage>()();
         QVERIFY2(message.contains("mmdc") && message.contains("npm install"), qPrintable(message));
         QCOMPARE(renderer.runningCount(), 0);
     }
@@ -205,7 +218,7 @@ private slots:
         renderer.request("graph TD; fake:hang", darkPalette());
         QVERIFY(failed.wait(RENDER_WAIT_MS));
         QVERIFY(clock.elapsed() < 3000);
-        QVERIFY2(failed.first().at(1).toString().contains("stopped"), qPrintable(failed.first().at(1).toString()));
+        QVERIFY2(failed.first().at(1).value<DeferredMessage>()().contains("stopped"), qPrintable(failed.first().at(1).value<DeferredMessage>()()));
         QTRY_COMPARE_WITH_TIMEOUT(renderer.runningCount(), 0, RENDER_WAIT_MS);
         QCOMPARE(failed.size(), 1);
     }
@@ -225,7 +238,7 @@ private slots:
         QSignalSpy failed(&renderer, &MermaidRenderer::failed);
         renderer.request("flowchart LR\n  A[Start] --> B{Done?}\n", darkPalette());
         QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty() || !failed.isEmpty(), 30000);
-        QVERIFY2(failed.isEmpty(), qPrintable(failed.value(0).value(1).toString()));
+        QVERIFY2(failed.isEmpty(), qPrintable(failed.isEmpty() ? QString() : failed.first().at(1).value<DeferredMessage>()()));
 
         QFile file(ready.first().at(1).toString());
         QVERIFY(file.open(QIODevice::ReadOnly));
@@ -239,7 +252,7 @@ private slots:
         QSignalSpy broken(&renderer, &MermaidRenderer::failed);
         renderer.request("flowchart LR\n  A[Start] -->\n", darkPalette());
         QVERIFY(broken.wait(30000));
-        const QString message = broken.first().at(1).toString();
+        const QString message = broken.first().at(1).value<DeferredMessage>()();
         QVERIFY2(message.contains("Parse error") && !message.contains("puppeteer"), qPrintable(message));
     }
 };

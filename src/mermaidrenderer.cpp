@@ -31,7 +31,7 @@ constexpr int MAX_ERROR_LINES = 8;
 constexpr double FONT_SIZE_PX = 16;
 // Part of every cache key: raise it when the config or the command line
 // changes what an SVG looks like, so old ones are not reused.
-const char RENDER_FORMAT_VERSION[] = "1";
+const char RENDER_FORMAT_VERSION[] = "4";
 const char INSTALL_COMMAND[] = "PUPPETEER_SKIP_DOWNLOAD=1 npm install -g --prefix ~/.local @mermaid-js/mermaid-cli";
 
 QString colorName(const QVariantMap &palette, const QString &name, const QString &fallback) {
@@ -111,6 +111,10 @@ QString MermaidRenderer::key(const QString &source, const QVariantMap &palette) 
     return cacheKey(source, palette, m_mmdcVersion);
 }
 
+DeferredMessage MermaidRenderer::drawingFailed(const QString &reason) {
+    return [reason] { return tr("The diagram could not be drawn: %1").arg(reason); };
+}
+
 QString MermaidRenderer::svgPath(const QString &key) const {
     return m_cacheDirectory + "/" + key + ".svg";
 }
@@ -122,9 +126,11 @@ QString MermaidRenderer::request(const QString &source, const QVariantMap &palet
         return path;
 
     if (m_mmdc.isEmpty()) {
-        reportFailure(diagramKey, tr("Mermaid diagrams need the program mmdc, which is not installed. "
-                                     "Install it with: %1")
-                                      .arg(INSTALL_COMMAND));
+        reportFailure(diagramKey, [] {
+            return tr("Mermaid diagrams need the program mmdc, which is not installed. "
+                      "Install it with: %1")
+                .arg(INSTALL_COMMAND);
+        });
         return {};
     }
     if (m_rejected.contains(diagramKey)) {
@@ -138,7 +144,7 @@ QString MermaidRenderer::request(const QString &source, const QVariantMap &palet
     QString error;
     const QString configPath = writeConfig(palette, &error);
     if (configPath.isEmpty()) {
-        reportFailure(diagramKey, tr("The diagram could not be drawn: %1").arg(error));
+        reportFailure(diagramKey, drawingFailed(error));
         return {};
     }
     auto job = std::make_shared<Job>();
@@ -220,7 +226,7 @@ void MermaidRenderer::startJob(Job *job) {
         // reports its end there.
         if (error != QProcess::FailedToStart)
             return;
-        reportFailure(job->key, tr("The diagram could not be drawn: %1").arg(job->process->errorString()));
+        reportFailure(job->key, drawingFailed(job->process->errorString()));
         job->reported = true;
         removeJob(job);
     });
@@ -238,12 +244,12 @@ void MermaidRenderer::finishJob(Job *job, int exitCode, bool crashed) {
         const QByteArray output = job->process->readAllStandardOutput();
         const QByteArray errors = job->process->readAllStandardError();
         if (crashed || exitCode != 0) {
-            const QString message = tr("The diagram could not be drawn: %1").arg(shortenError(errors));
+            const DeferredMessage message = drawingFailed(shortenError(errors));
             if (!crashed)
                 m_rejected.insert(job->key, message);
             reportFailure(job->key, message);
         } else if (!output.contains("<svg")) {
-            reportFailure(job->key, tr("The diagram could not be drawn: %1").arg("mmdc returned no SVG"));
+            reportFailure(job->key, drawingFailed("mmdc returned no SVG"));
         } else {
             QDir().mkpath(m_cacheDirectory);
             QSaveFile file(svgPath(job->key));
@@ -252,15 +258,16 @@ void MermaidRenderer::finishJob(Job *job, int exitCode, bool crashed) {
             if (file.open(QIODevice::WriteOnly) && file.write(svg) == svg.size() && file.commit())
                 emit ready(job->key, svgPath(job->key));
             else
-                reportFailure(job->key, tr("The diagram could not be drawn: %1").arg(file.errorString()));
+                reportFailure(job->key, drawingFailed(file.errorString()));
         }
     }
     removeJob(job);
 }
 
 void MermaidRenderer::timeOutJob(Job *job) {
-    reportFailure(job->key, tr("The diagram took longer than %Ln seconds and was stopped.", "",
-                               m_timeoutMs / 1000));
+    reportFailure(job->key, [seconds = m_timeoutMs / 1000] {
+        return tr("The diagram took longer than %Ln seconds and was stopped.", "", seconds);
+    });
     job->reported = true;
     job->process->terminate();
     QTimer::singleShot(KILL_GRACE_MS, job->process, &QProcess::kill);
@@ -268,7 +275,7 @@ void MermaidRenderer::timeOutJob(Job *job) {
 
 // Always queued, so a caller gets the answer after request() returns, the
 // same as for a diagram that had to be rendered.
-void MermaidRenderer::reportFailure(const QString &key, const QString &message) {
+void MermaidRenderer::reportFailure(const QString &key, const DeferredMessage &message) {
     QMetaObject::invokeMethod(this, [this, key, message] { emit failed(key, message); }, Qt::QueuedConnection);
 }
 
@@ -408,9 +415,11 @@ QByteArray MermaidRenderer::adaptForQtSvg(const QByteArray &svg) {
         for (auto rows = labelLine.globalMatch(text.captured(2)); rows.hasNext();) {
             const QRegularExpressionMatch row = rows.next();
             const double baseline = (row.captured(2).toDouble() + row.captured(3).toDouble()) * FONT_SIZE_PX;
-            lines += QString("<text%1 xml:space=\"preserve\" x=\"%2\" y=\"%3\">%4</text>")
+            // The label size is set on the root by an id rule, which Qt
+            // doesn't pass down; without it labels shrink to Qt's default.
+            lines += QString("<text%1 xml:space=\"preserve\" font-size=\"%5\" x=\"%2\" y=\"%3\">%4</text>")
                          .arg(QString(text.captured(1)).remove(position), row.captured(1), QString::number(baseline),
-                              row.captured(4));
+                              row.captured(4), QString::number(FONT_SIZE_PX));
         }
         if (lines.isEmpty())
             continue;
@@ -418,8 +427,38 @@ QByteArray MermaidRenderer::adaptForQtSvg(const QByteArray &svg) {
         adapted += lines;
         copiedUpTo = text.capturedEnd();
     }
-    if (copiedUpTo == 0)
-        return svg;
     adapted += QStringView(source).mid(copiedUpTo);
-    return adapted.toUtf8();
+    return colorSequenceActors(adapted).toUtf8();
+}
+
+// Sequence diagrams draw their actors' boxes with fixed fill and stroke
+// attributes and color the names with a child selector, both meant to give
+// way to the theme's style sheet. Qt lets attributes win over the style sheet
+// and doesn't apply these rules, which left light boxes with black names on a
+// dark theme. The style sheet's colors are written into the attributes
+// instead. The names are centered with dominant-baseline, which Qt ignores,
+// so they move down by the part of a line that centering would have.
+QString MermaidRenderer::colorSequenceActors(QString svg) {
+    static const QRegularExpression boxRule("\\.actor\\{stroke:([^;}]+);fill:([^;}]+)");
+    static const QRegularExpression nameRule("text\\.actor(?:&gt;|>)tspan\\{fill:([^;}]+)");
+    static const QRegularExpression box("<rect([^>]*?) fill=\"[^\"]*\" stroke=\"[^\"]*\"([^>]*class=\"actor[ \"])");
+    static const QRegularExpression name("<text x=\"([^\"]*)\" y=\"(-?[0-9.]+)\" dominant-baseline=\"central\"([^>]*class=\"actor[ \"])");
+    constexpr double centralShift = 0.35 * FONT_SIZE_PX;
+
+    const QRegularExpressionMatch boxColors = boxRule.match(svg);
+    if (boxColors.hasMatch())
+        svg.replace(box, QString("<rect\\1 fill=\"%1\" stroke=\"%2\"\\2").arg(boxColors.captured(2), boxColors.captured(1)));
+    const QString nameColor = nameRule.match(svg).captured(1);
+    QString adapted;
+    qsizetype copiedUpTo = 0;
+    for (auto names = name.globalMatch(svg); names.hasNext();) {
+        const QRegularExpressionMatch match = names.next();
+        adapted += QStringView(svg).mid(copiedUpTo, match.capturedStart() - copiedUpTo);
+        adapted += QString("<text x=\"%1\" y=\"%2\"%3%4")
+                       .arg(match.captured(1), QString::number(match.captured(2).toDouble() + centralShift),
+                            nameColor.isEmpty() ? QString() : QString(" fill=\"%1\"").arg(nameColor), match.captured(3));
+        copiedUpTo = match.capturedEnd();
+    }
+    adapted += QStringView(svg).mid(copiedUpTo);
+    return adapted;
 }

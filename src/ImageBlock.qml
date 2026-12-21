@@ -3,13 +3,16 @@ import QtQuick.Controls
 import QtQuick.Controls.Material
 
 // An image on its own line. Local images load in the background, never
-// larger than they are nor than the column's widest size; remote ones wait
-// for the user's click.
+// larger than they are nor than the column's widest size; web images wait
+// for the reader's click, unless they were fetched before.
 BlockRow {
     id: block
 
     required property url imageUrl
     required property bool imageRemote
+    required property string imageHost
+    required property bool imageLoading
+    required property string imageError
     required property size imageSize
     required property string imageSource
     required property string imageAlt
@@ -18,7 +21,9 @@ BlockRow {
     // The backend reads a local image's size before the view shows it, so
     // the row has its final height from the start and nothing below jumps.
     readonly property bool sizeKnown: imageSize.width > 0 && imageSize.height > 0
-    readonly property bool showsPicture: !imageRemote && picture.status !== Image.Error && sizeKnown
+    readonly property bool showsPicture: imageUrl.toString() !== "" && sizeKnown && picture.status !== Image.Error
+    // A web image nobody has fetched yet, and that isn't on its way.
+    readonly property bool waitsForClick: imageRemote && imageUrl.toString() === "" && !imageLoading
     readonly property real decodeWidth: Math.round(reader.maxColumnWidth * Screen.devicePixelRatio)
 
     contentHeight: imageColumn.height
@@ -37,7 +42,7 @@ BlockRow {
             Image {
                 id: picture
                 anchors.fill: parent
-                source: block.imageRemote || !block.sizeKnown ? "" : block.imageUrl
+                source: block.sizeKnown ? block.imageUrl : ""
                 asynchronous: true
                 fillMode: Image.PreserveAspectFit
                 mipmap: true
@@ -54,8 +59,8 @@ BlockRow {
             }
         }
 
-        // A remote image not yet asked for, or a local one that can't be
-        // read: a quiet box with the image's description.
+        // A web image not yet asked for or on its way, or one that can't be
+        // shown: a quiet box with the image's description and why.
         Rectangle {
             visible: !block.showsPicture
             width: parent.width
@@ -80,18 +85,22 @@ BlockRow {
                     color: block.textColor
                 }
                 Label {
+                    objectName: "imageStatus"
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.WrapAnywhere
-                    text: block.imageRemote ? qsTr("Image from %1").arg(block.imageUrl.toString().split("/")[2] || "")
-                                            : qsTr("The image could not be loaded.")
+                    wrapMode: Text.Wrap
+                    text: block.imageError !== "" ? block.imageError
+                        : block.imageLoading ? qsTr("Loading the image from %1 …").arg(block.imageHost)
+                        : block.waitsForClick ? qsTr("Image from %1").arg(block.imageHost)
+                        : qsTr("The image could not be loaded.")
                     font.pixelSize: block.reader.smallSize
-                    color: block.reader.quoteText
+                    color: block.imageError !== "" ? theme.colors.red : block.reader.quoteText
                 }
                 Button {
-                    visible: block.imageRemote
+                    objectName: "loadImageButton"
+                    visible: block.waitsForClick
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: qsTr("Load image")
+                    text: block.imageError !== "" ? qsTr("Try again") : qsTr("Load image")
                     focusPolicy: Qt.NoFocus
                     Material.roundedScale: theme.radius
                     onClicked: backend.requestRemoteImage(block.imageSource)

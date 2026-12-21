@@ -1,17 +1,25 @@
 #pragma once
 
 #include <QObject>
+#include <QThreadPool>
 #include <QUrl>
+#include <QVariantMap>
 #include <functional>
 
 #include "block.h"
 #include "blockmodel.h"
+#include "codehighlighter.h"
+#include "filewatcher.h"
+#include "mermaidrenderer.h"
+#include "remoteimageloader.h"
 
 class FilePicker;
 
 // The open document for the window: which file, its blocks, whether it is
-// loading, and what went wrong. Reading and parsing run on a worker thread,
-// so a large file never freezes the window.
+// loading, and what went wrong. Reading, parsing, coloring code and looking at
+// images run on a worker thread, so a large file never freezes the window.
+// It also watches the file, renders the Mermaid diagrams and loads web images
+// once the reader asks for them, and hands all of it to the model.
 class Backend : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString filePath READ filePath NOTIFY filePathChanged)
@@ -28,12 +36,21 @@ public:
     // Hands a link to the desktop. Tests replace it to see what would open.
     using UrlOpener = std::function<void(const QUrl &url)>;
 
+    // Where rendered diagrams and fetched images are kept, and which mmdc
+    // draws the diagrams. Empty means the user's cache and the mmdc on PATH;
+    // tests point them at temp folders and a fake.
+    struct Locations {
+        QString mermaidCache;
+        QString mmdc;
+        QString imageCache;
+    };
+
     static constexpr qreal minimumZoom = 0.5;
     static constexpr qreal maximumZoom = 3.0;
     static constexpr qreal zoomStep = 0.1;
 
     // The picker may be null: then Ctrl+O reports that it can't open files.
-    explicit Backend(FilePicker *picker = nullptr, QObject *parent = nullptr);
+    explicit Backend(FilePicker *picker = nullptr, const Locations &locations = {}, QObject *parent = nullptr);
 
     QString filePath() const { return m_filePath; }
     QString title() const;
@@ -54,21 +71,27 @@ public:
     // A link the reader clicked: web and mail links go to the desktop, other
     // Markdown files open here, and #anchors jump to their heading.
     Q_INVOKABLE void openLink(const QString &href);
-    // The user asked to see a remote image; nothing loads one before that.
-    Q_INVOKABLE void requestRemoteImage(const QString &url);
+    // The reader asked to see a web image; nothing loads one before that.
+    Q_INVOKABLE void requestRemoteImage(const QString &source);
     Q_INVOKABLE void zoomIn() { setZoom(m_zoom + zoomStep); }
     Q_INVOKABLE void zoomOut() { setZoom(m_zoom - zoomStep); }
     Q_INVOKABLE void resetZoom() { setZoom(1.0); }
 
-    // The fallback until the real parser is wired in: the whole text as one
-    // paragraph.
+    // The fallback until a real parser is set: the whole text as one paragraph.
     static BlockList plainTextParser(const QString &markdown);
     static bool isMarkdownFile(const QString &path);
+    // Where each image source points and how large it is, for a document at
+    // this path. Reads image headers and the web image cache, so it belongs
+    // on a worker thread.
+    static QHash<QString, ImageInfo> describeImages(const BlockList &blocks, const QString &markdownFilePath,
+                                                    const QString &imageCache);
 
 public slots:
-    // The error is kept as its kind and translated when read, so it follows a
-    // language switch.
-    void retranslate() { emit errorTextChanged(); }
+    // The theme's colors, as Theme::colors gives them, for code and diagrams.
+    void setPalette(const QVariantMap &palette);
+    // Errors are kept as their kind, or as messages translated when read, so
+    // they follow a language switch.
+    void retranslate();
 
 signals:
     void filePathChanged();
@@ -77,19 +100,24 @@ signals:
     void zoomChanged();
     // The view scrolls this row to the top.
     void anchorRequested(int row);
-    void remoteImageRequested(const QString &url);
 
 private:
-    enum class Error { None, NotFound, Unreadable, NoPicker, PickerFailed };
+    enum class Error { None, NotFound, Unreadable, Removed, NoPicker, PickerFailed };
     struct LoadResult {
         Error error = Error::None;
         QString detail;
         BlockList blocks;
-        QHash<QString, QSize> imageSizes;
+        QHash<QString, ImageInfo> images;
+        QHash<CodeKey, QString> highlighted;
     };
 
     void load(bool keepPosition);
     void finishLoad(const LoadResult &result, bool keepPosition);
+    void recolorCode();
+    void requestDiagrams();
+    void showDiagram(const QString &key, const DiagramInfo &diagram);
+    void showRemoteImage(const QUrl &url, const QUrl &localFile);
+    void failRemoteImage(const QUrl &url, const DeferredMessage &message);
     void setError(Error error, const QString &detail = {});
     void setLoading(bool loading);
     void jumpToAnchor(const QString &anchor);
@@ -108,4 +136,19 @@ private:
     int m_generation = 0;
     // The #fragment of a link into another file, applied once it has loaded.
     QString m_pendingAnchor;
+    QVariantMap m_palette;
+    // A palette that changed while a load was under way colors once it is in.
+    bool m_recolorAfterLoad = false;
+    QString m_imageCache;
+    FileWatcher m_watcher;
+    MermaidRenderer m_mermaid;
+    // Which diagram source each pending render key belongs to.
+    QHash<QString, QString> m_diagramSources;
+    RemoteImageLoader m_images;
+    // Only ever used on m_pool's one thread, where a job sets its palette and
+    // colors every block in one go.
+    CodeHighlighter m_highlighter;
+    // Declared last, so it is destroyed first: its destructor waits for the
+    // running job, which still uses m_highlighter.
+    QThreadPool m_pool;
 };
