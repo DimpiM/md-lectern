@@ -53,6 +53,14 @@ target_compile_definitions(parser_tests PRIVATE
 add_test(NAME parser_tests COMMAND parser_tests)
 set_tests_properties(parser_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 
+# Code highlighting: KSyntaxHighlighting colors code blocks with the Omarchy palette.
+find_package(KF6SyntaxHighlighting REQUIRED)
+target_link_libraries(md-quill_core PUBLIC KF6::SyntaxHighlighting)
+add_executable(highlighter_tests tests/highlighter_tests.cpp)
+target_link_libraries(highlighter_tests PRIVATE md-quill_core Qt6::Test)
+add_test(NAME highlighter_tests COMMAND highlighter_tests)
+set_tests_properties(highlighter_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+
 # `cmake --install build --prefix ~/.local` puts the app in the launcher
 # before it is packaged; a package installs the same files under /usr.
 include(GNUInstallDirs)
