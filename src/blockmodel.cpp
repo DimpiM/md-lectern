@@ -7,6 +7,9 @@
 
 namespace {
 
+// The next kind for a list item that begins a list of its own.
+const QString newListKind = QStringLiteral("newList");
+
 // Qt's own alignment flags, so the view hands them to a Text as they are.
 int textAlignment(ColumnAlignment alignment) {
     switch (alignment) {
@@ -64,6 +67,7 @@ QHash<int, QByteArray> BlockModel::roleNames() const {
         {ImageRemoteRole, "imageRemote"},
         {RightToLeftRole, "rightToLeft"},
         {NextKindRole, "nextKind"},
+        {NextQuoteDepthRole, "nextQuoteDepth"},
         {TableCellsRole, "tableCells"},
         {ImageSizeRole, "imageSize"},
         {ImageHostRole, "imageHost"},
@@ -97,6 +101,16 @@ QString BlockModel::kindName(BlockType type) {
         return "html";
     }
     return "paragraph";
+}
+
+// What follows a block, for the gap below it. A list item that opens another
+// list at the same depth or shallower starts something new; one that opens a
+// nested list continues the item above it.
+QString BlockModel::nextKindName(const Block &block, const Block &next) {
+    const bool opensNestedList = block.type == BlockType::ListItem && next.listDepth > block.listDepth;
+    if (next.type == BlockType::ListItem && next.listStart && !opensNestedList)
+        return newListKind;
+    return kindName(next.type);
 }
 
 QVariant BlockModel::data(const QModelIndex &index, int role) const {
@@ -173,7 +187,9 @@ QVariant BlockModel::data(const QModelIndex &index, int role) const {
     case RightToLeftRole:
         return block.plainText.isRightToLeft();
     case NextKindRole:
-        return index.row() + 1 < m_blocks.size() ? kindName(m_blocks.at(index.row() + 1).type) : QString();
+        return index.row() + 1 < m_blocks.size() ? nextKindName(block, m_blocks.at(index.row() + 1)) : QString();
+    case NextQuoteDepthRole:
+        return index.row() + 1 < m_blocks.size() ? m_blocks.at(index.row() + 1).quoteDepth : 0;
     case TableCellsRole:
         return tableCells(block, index.row());
     default:
@@ -313,7 +329,7 @@ void BlockModel::updateBlocks(const BlockList &blocks) {
     }
     // The row before the change may now be followed by another kind of block.
     if (prefix > 0 && (oldMiddle > 0 || newMiddle > 0))
-        emit dataChanged(index(int(prefix - 1)), index(int(prefix - 1)), {NextKindRole});
+        emit dataChanged(index(int(prefix - 1)), index(int(prefix - 1)), {NextKindRole, NextQuoteDepthRole});
     if (oldCount != newCount)
         emit countChanged();
     forgetUnusedDiagrams();
@@ -387,7 +403,8 @@ int BlockModel::rowOfAnchor(const QString &anchor) const {
 bool BlockModel::sameBlock(const Block &a, const Block &b) {
     return a.type == b.type && a.richText == b.richText && a.plainText == b.plainText
         && a.headingLevel == b.headingLevel && a.anchor == b.anchor && a.listDepth == b.listDepth
-        && a.listOrdered == b.listOrdered && a.listNumber == b.listNumber && a.taskState == b.taskState
+        && a.listOrdered == b.listOrdered && a.listNumber == b.listNumber && a.listStart == b.listStart
+        && a.taskState == b.taskState
         && a.quoteDepth == b.quoteDepth && a.codeLanguage == b.codeLanguage && a.tableHeader == b.tableHeader
         && a.tableRows == b.tableRows && a.tableAlignments == b.tableAlignments && a.imageSource == b.imageSource
         && a.imageAlt == b.imageAlt && a.imageTitle == b.imageTitle;

@@ -36,6 +36,8 @@ Sonderzeichen müssen sicher bleiben: <b>kein fett</b>, 3 < 5 & 7 > 2, "Anführu
    2. zwei Minuten für grünen Tee
 3. Genießen
 
+Eine eigene Liste, die bei sieben beginnt / A separate list that starts at seven:
+
 7. A list that starts at seven
 8. and keeps counting
 

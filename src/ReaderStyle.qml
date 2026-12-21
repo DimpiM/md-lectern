@@ -23,14 +23,22 @@ QtObject {
     readonly property int bodySize: Math.max(8, Math.round(baseSize * readingScale * zoom))
     readonly property int smallSize: Math.round(bodySize * 0.82)
     readonly property int codeSize: Math.round(bodySize * 0.88)
-    readonly property real lineHeight: 1.55
-    readonly property real codeLineHeight: 1.35
     readonly property string monoFamily: "monospace"
+    // Line pitch in em, as GitHub sets it. QML's proportional line height
+    // multiplies the font's own line box (about 1.2 em for Inter), not the
+    // pixel size, so the factors below divide that box out again.
+    readonly property real bodyLineEm: 1.5
+    readonly property real codeLineEm: 1.45
+    readonly property real headingLineEm: 1.25
+    readonly property real fontLineBox: bodyMetrics.height / bodySize
+    readonly property real lineHeight: bodyLineEm / fontLineBox
+    readonly property real headingLineHeight: headingLineEm / fontLineBox
+    readonly property real codeLineHeight: codeLineEm * codeSize / codeMetrics.height
     // About 75 characters a line: long enough to read in flow, short enough
     // for the eye to find the next line. Measured on ordinary prose, since a
     // font's average character width counts capitals and wide glyphs alike.
     readonly property real maxColumnWidth: Math.ceil(sampleLine.advanceWidth)
-    readonly property real bodyLineHeight: Math.round(bodyMetrics.height * lineHeight)
+    readonly property real bodyLineHeight: Math.round(bodySize * bodyLineEm)
 
     readonly property int paragraphGap: Math.round(bodySize * 0.95)
     readonly property int itemGap: Math.round(bodySize * 0.3)
@@ -75,6 +83,11 @@ QtObject {
 
     readonly property FontMetrics bodyMetrics: FontMetrics {
         font.pixelSize: style.bodySize
+    }
+
+    readonly property FontMetrics codeMetrics: FontMetrics {
+        font.family: style.monoFamily
+        font.pixelSize: style.codeSize
     }
 
     readonly property TextMetrics sampleLine: TextMetrics {

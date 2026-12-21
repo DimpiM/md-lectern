@@ -58,10 +58,32 @@ bool hasScheme(const QString &href) {
     return colon > 0 && (slash < 0 || colon < slash);
 }
 
+// Marks that end a sentence rather than an address. md4c 0.6.0 keeps them in
+// a bare autolink ("https://example.org/page." links to "page."); GitHub
+// leaves them out, and so does the reader.
+const QString autolinkTrailingMarks = QStringLiteral(".,:;!?*_~");
+
+qsizetype trailingMarkCount(const QString &href) {
+    qsizetype count = 0;
+    while (count < href.size() && autolinkTrailingMarks.contains(href.at(href.size() - 1 - count)))
+        ++count;
+    return count;
+}
+
+// The part of an autolink's text that belongs after the link, not in it.
+QString autolinkTail(const MD_SPAN_A_DETAIL &detail) {
+    if (!detail.is_autolink)
+        return {};
+    const QString href = attributeText(detail.href);
+    return href.right(trailingMarkCount(href));
+}
+
 // md4c reports a bare "www.example.org" or "name@example.org" autolink
 // without the scheme it implies; GitHub links them as http and mailto.
 QString linkTarget(const MD_SPAN_A_DETAIL &detail) {
-    const QString href = attributeText(detail.href);
+    QString href = attributeText(detail.href);
+    if (detail.is_autolink)
+        href.chop(trailingMarkCount(href));
     if (!detail.is_autolink || hasScheme(href))
         return href;
     if (href.contains(QLatin1Char('@')))
@@ -92,9 +114,16 @@ QString withoutFinalNewline(const QString &text) {
     return text.endsWith(QLatin1Char('\n')) ? text.chopped(1) : text;
 }
 
+struct OpenLink {
+    bool isSafe = false;
+    // Sentence marks md4c put inside an autolink, moved out when it closes.
+    QString tail;
+};
+
 struct ListLevel {
     bool ordered = false;
     int nextNumber = 0;
+    bool hasItems = false;
 };
 
 // What the text md4c reports is collected for right now.
@@ -161,7 +190,7 @@ private:
     int m_leafBlock = -1;
     QString m_rich;
     QString m_plain;
-    QList<bool> m_linkIsOpen;
+    QList<OpenLink> m_openLinks;
 
     // Images nest (alt text may hold another image); only the outermost one
     // becomes a block, and all text inside it is its alt text.
@@ -422,6 +451,8 @@ void BlockBuilder::openListItem(const MD_BLOCK_LI_DETAIL &detail) {
     item.listOrdered = level.ordered;
     if (level.ordered)
         item.listNumber = level.nextNumber++;
+    item.listStart = !level.hasItems;
+    level.hasItems = true;
     item.taskState = taskState(detail);
     m_openListItems.append(index);
     m_containers.append(MD_BLOCK_LI);
@@ -488,7 +519,7 @@ void BlockBuilder::commitLeaf() {
     }
     m_rich.clear();
     m_plain.clear();
-    m_linkIsOpen.clear();
+    m_openLinks.clear();
     m_leaf = Leaf::None;
     m_leafBlock = -1;
 }
@@ -535,12 +566,22 @@ void BlockBuilder::openLink(const MD_SPAN_A_DETAIL &detail) {
     const bool isSafe = RichText::isSafeLinkTarget(href);
     if (isSafe)
         m_rich += QStringLiteral("<a href=\"%1\">").arg(RichText::escape(href));
-    m_linkIsOpen.append(isSafe);
+    m_openLinks.append({isSafe, autolinkTail(detail)});
 }
 
 void BlockBuilder::closeLink() {
-    if (!m_linkIsOpen.isEmpty() && m_linkIsOpen.takeLast())
-        m_rich += QStringLiteral("</a>");
+    if (m_openLinks.isEmpty())
+        return;
+    const OpenLink link = m_openLinks.takeLast();
+    if (!link.isSafe)
+        return;
+    const QString escapedTail = RichText::escape(link.tail);
+    const bool moveTail = !escapedTail.isEmpty() && m_rich.endsWith(escapedTail);
+    if (moveTail)
+        m_rich.chop(escapedTail.size());
+    m_rich += QStringLiteral("</a>");
+    if (moveTail)
+        m_rich += escapedTail;
 }
 
 void BlockBuilder::openImage(const MD_SPAN_IMG_DETAIL &detail) {

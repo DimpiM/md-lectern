@@ -288,7 +288,18 @@ ApplicationWindow {
             // rather than destroyed, so a long document costs what one screen does.
             reuseItems: true
             cacheBuffer: Math.round(height / 2)
-            topMargin: Math.round(page.bodySize * 2.6)
+            topMargin: Math.round(page.bodySize * 2.6) + (win.searchOpen ? searchBar.height : 0)
+            // The search bar takes room above the document rather than covering
+            // its first lines; a page read from the top stays at the top as the
+            // margin grows or shrinks.
+            property real previousTopMargin: topMargin
+            onTopMarginChanged: {
+                const wasAtTop = contentY <= originY - previousTopMargin + 1
+                const top = originY - topMargin
+                if (wasAtTop || contentY < top)
+                    contentY = top
+                previousTopMargin = topMargin
+            }
             bottomMargin: Math.round(page.bodySize * 4)
             boundsBehavior: Flickable.StopAtBounds
             keyNavigationEnabled: false
@@ -506,8 +517,14 @@ ApplicationWindow {
         padding: 28
         background: Rectangle {
             color: theme.background
-            border.color: theme.colors.selection
+            border.width: 1
+            border.color: page.border
             radius: theme.radius
+        }
+        // Material dims a dark window with a light grey; darken it instead,
+        // as the table of contents does over a narrow page.
+        Overlay.modal: Rectangle {
+            color: Qt.alpha("black", theme.light ? 0.25 : 0.5)
         }
 
         ColumnLayout {

@@ -2,7 +2,7 @@
 
 A fast, good-looking Markdown reader for [Omarchy](https://omarchy.org).
 
-![MD Quill showing quotes and colored code](docs/screenshot.png)
+![MD Quill showing a document with its table of contents](docs/screenshot.png)
 
 MD Quill opens a Markdown file and shows it as a clean, readable page. It follows the Omarchy
 theme and language live, and it stays light: only the part of the document on screen exists in

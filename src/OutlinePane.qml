@@ -13,6 +13,9 @@ Rectangle {
     // Whether the arrow keys move the selection here rather than the page.
     property bool keyboardActive: false
     property int selectedIndex: -1
+    // The selection rides along with the reader's place until the reader
+    // moves it, so Enter goes where the highlight in the pane says.
+    property bool selectionFollowsReader: true
 
     signal entryChosen(int row)
 
@@ -20,6 +23,7 @@ Rectangle {
 
     function selectCurrent() {
         selectedIndex = Math.max(0, outline.currentIndex)
+        selectionFollowsReader = true
         entries.positionViewAtIndex(selectedIndex, ListView.Contain)
     }
 
@@ -27,6 +31,7 @@ Rectangle {
         if (entries.count === 0)
             return
         selectedIndex = Math.max(0, Math.min(entries.count - 1, selectedIndex + step))
+        selectionFollowsReader = false
         entries.positionViewAtIndex(selectedIndex, ListView.Contain)
     }
 
@@ -78,8 +83,12 @@ Rectangle {
         Connections {
             target: pane.outline
             function onCurrentIndexChanged() {
-                if (!pane.keyboardActive && pane.outline.currentIndex >= 0)
+                if (pane.outline.currentIndex < 0)
+                    return
+                if (!pane.keyboardActive)
                     entries.positionViewAtIndex(pane.outline.currentIndex, ListView.Contain)
+                else if (pane.selectionFollowsReader)
+                    pane.selectCurrent()
             }
         }
 
