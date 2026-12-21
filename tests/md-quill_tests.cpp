@@ -15,6 +15,7 @@
 
 #include "backend.h"
 #include "block.h"
+#include "textsize.h"
 #include "theme.h"
 #include "translator.h"
 
@@ -180,12 +181,6 @@ private slots:
     }
 
     void initTestCase() { QQuickStyle::setStyle("Material"); }
-
-    void primaryActionCounts() {
-        Backend backend;
-        backend.primaryAction();
-        QCOMPARE(backend.count(), 1);
-    }
 
     void themeFallsBack() {
         QTemporaryDir dir;
@@ -380,6 +375,7 @@ private slots:
         Translator translator(dir.path() + "/language");
         QCoreApplication::installTranslator(&translator);
         Theme theme(dir.path());
+        TextSize textSize(dir.path() + "/shell.toml", dir.path() + "/theme-shell.toml");
         Backend backend;
 
         QQmlApplicationEngine engine;
@@ -390,6 +386,7 @@ private slots:
         });
         engine.rootContext()->setContextProperty("translator", &translator);
         engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("textSize", &textSize);
         engine.rootContext()->setContextProperty("backend", &backend);
         engine.load(QUrl("qrc:/Main.qml"));
         QVERIFY(!engine.rootObjects().isEmpty());
@@ -399,16 +396,8 @@ private slots:
         window->requestActivate();
         QVERIFY(QTest::qWaitForWindowActive(window));
 
-        auto *count = item(window->contentItem(), "count");
-        QVERIFY(count);
-        QTest::keyClick(window, Qt::Key_Space);
-        QCOMPARE(count->property("text").toString(), QString("1 press"));
-        QTest::keyClick(window, Qt::Key_Space);
-        QCOMPARE(count->property("text").toString(), QString("2 presses"));
-        QCOMPARE(backend.count(), 2);
-
         // The caption reads on the accent: black on the fallback yellow.
-        auto *button = item(window->contentItem(), "countButton");
+        auto *button = item(window->contentItem(), "openButton");
         QVERIFY(button);
         QCOMPARE(button->property("contentItem").value<QQuickItem *>()->property("color").value<QColor>(),
                  theme.accentForeground());

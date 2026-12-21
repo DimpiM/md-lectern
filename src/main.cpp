@@ -1,5 +1,7 @@
-// md-quill — one line on what it does.
+// md-quill: a fast, good-looking Markdown reader for Omarchy.
 
+#include <QCommandLineParser>
+#include <algorithm>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QKeySequence>
@@ -11,6 +13,8 @@
 #include <QUrl>
 
 #include "backend.h"
+#include "portalfilepicker.h"
+#include "textsize.h"
 #include "theme.h"
 #include "translator.h"
 
@@ -32,17 +36,31 @@ int main(int argc, char *argv[]) {
     Translator translator;
     app.installTranslator(&translator);
 
+    QCommandLineParser arguments;
+    arguments.setApplicationDescription("MD Quill, a Markdown reader");
+    arguments.addHelpOption();
+    arguments.addVersionOption();
+    arguments.addPositionalArgument("file", "The Markdown file to open.", "[file]");
+    arguments.process(app);
+
     Theme theme;
-    Backend backend;
+    TextSize textSize;
+    PortalFilePicker picker;
+    Backend backend(&picker);
+    QObject::connect(&translator, &Translator::changed, &backend, &Backend::retranslate);
 
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     engine.rootContext()->setContextProperty("translator", &translator);
     engine.rootContext()->setContextProperty("theme", &theme);
+    engine.rootContext()->setContextProperty("textSize", &textSize);
     engine.rootContext()->setContextProperty("backend", &backend);
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;
+    // Opened once the window is up, so it shows while the file loads.
+    if (!arguments.positionalArguments().isEmpty())
+        backend.open(arguments.positionalArguments().constFirst());
 
     // `omarchy agent look app` runs the app offscreen with these set, to see
     // the window without a display: size it to OMARCHY_LOOK_SIZE when given,
@@ -56,9 +74,15 @@ int main(int argc, char *argv[]) {
         for (int i = 0; i < keys.size(); ++i) {
             QTimer::singleShot(800 + i * 300, &app, [&engine, key = QKeySequence(keys[i])] {
                 for (QObject *shortcut : engine.rootObjects().constFirst()->findChildren<QObject *>()) {
-                    if (qstrcmp(shortcut->metaObject()->className(), "QQuickShortcut") == 0
-                        && shortcut->property("enabled").toBool()
-                        && QKeySequence(shortcut->property("sequence").toString()) == key) {
+                    if (qstrcmp(shortcut->metaObject()->className(), "QQuickShortcut") != 0
+                        || !shortcut->property("enabled").toBool())
+                        continue;
+                    // A Shortcut takes one key in `sequence` or several in `sequences`.
+                    QStringList sequences{shortcut->property("sequence").toString()};
+                    for (const QVariant &sequence : shortcut->property("sequences").toList())
+                        sequences << sequence.toString();
+                    if (std::any_of(sequences.cbegin(), sequences.cend(),
+                                    [&key](const QString &sequence) { return QKeySequence(sequence) == key; })) {
                         QMetaObject::invokeMethod(shortcut, "activated");
                         break;
                     }

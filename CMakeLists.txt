@@ -21,6 +21,15 @@ target_link_libraries(md-quill_core PUBLIC
   Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::DBus)
 target_compile_options(md-quill_core PUBLIC -Wall -Wextra)
 
+# --- ansicht: the reader view (block model, background loading, tests) ---
+find_package(Qt6 REQUIRED COMPONENTS Concurrent)
+target_link_libraries(md-quill_core PUBLIC Qt6::Concurrent)
+add_executable(ansicht_tests tests/ansicht_tests.cpp src/resources.qrc)
+target_link_libraries(ansicht_tests PRIVATE md-quill_core Qt6::Test)
+add_test(NAME ansicht_tests COMMAND ansicht_tests)
+set_tests_properties(ansicht_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+# --- end ansicht ---
+
 add_executable(md-quill src/main.cpp src/resources.qrc)
 target_link_libraries(md-quill PRIVATE md-quill_core)
 

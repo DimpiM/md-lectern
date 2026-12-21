@@ -1,6 +1,20 @@
 <RCC>
     <qresource prefix="/">
         <file alias="Main.qml">Main.qml</file>
+        <file alias="ReaderStyle.qml">ReaderStyle.qml</file>
+        <file alias="BlockRow.qml">BlockRow.qml</file>
+        <file alias="QuoteBar.qml">QuoteBar.qml</file>
+        <file alias="ReaderText.qml">ReaderText.qml</file>
+        <file alias="CodeFrame.qml">CodeFrame.qml</file>
+        <file alias="HeadingBlock.qml">HeadingBlock.qml</file>
+        <file alias="ParagraphBlock.qml">ParagraphBlock.qml</file>
+        <file alias="ListItemBlock.qml">ListItemBlock.qml</file>
+        <file alias="CodeBlock.qml">CodeBlock.qml</file>
+        <file alias="TableBlock.qml">TableBlock.qml</file>
+        <file alias="ImageBlock.qml">ImageBlock.qml</file>
+        <file alias="MermaidBlock.qml">MermaidBlock.qml</file>
+        <file alias="RuleBlock.qml">RuleBlock.qml</file>
+        <file alias="HtmlBlock.qml">HtmlBlock.qml</file>
         <file alias="md-quill.svg">../share/md-quill.svg</file>
         <file alias="i18n/en.json">i18n/en.json</file>
         <file alias="i18n/de.json">i18n/de.json</file>

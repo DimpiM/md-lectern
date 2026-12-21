@@ -1,0 +1,75 @@
+import QtQuick
+
+// Sizes and colors the blocks share, so every block reads as one page. The
+// window fills in the desktop's text size, the zoom, the column width and the
+// theme; everything else derives from those.
+QtObject {
+    id: style
+
+    property int baseSize: 12
+    property real zoom: 1
+    property real columnWidth: 640
+
+    property color background: "black"
+    property color text: "white"
+    property color accent: "yellow"
+    property color muted: "gray"
+    property color border: "gray"
+    property color selection: "gray"
+
+    // Reading text sits a little above the desktop's UI text, which is sized
+    // for bars and menus rather than long paragraphs.
+    readonly property real readingScale: 1.3
+    readonly property int bodySize: Math.max(8, Math.round(baseSize * readingScale * zoom))
+    readonly property int smallSize: Math.round(bodySize * 0.82)
+    readonly property int codeSize: Math.round(bodySize * 0.88)
+    readonly property real lineHeight: 1.55
+    readonly property real codeLineHeight: 1.35
+    readonly property string monoFamily: "monospace"
+    // About 75 characters a line: long enough to read in flow, short enough
+    // for the eye to find the next line. Measured on ordinary prose, since a
+    // font's average character width counts capitals and wide glyphs alike.
+    readonly property real maxColumnWidth: Math.ceil(sampleLine.advanceWidth)
+    readonly property real bodyLineHeight: Math.round(bodyMetrics.height * lineHeight)
+
+    readonly property int paragraphGap: Math.round(bodySize * 0.95)
+    readonly property int itemGap: Math.round(bodySize * 0.3)
+    readonly property int quoteIndent: Math.round(bodySize * 1.2)
+    readonly property int listIndent: Math.round(bodySize * 1.7)
+    readonly property int codePadding: Math.round(bodySize * 0.9)
+
+    // Quiet surfaces mixed from the theme, so they work on light and dark.
+    readonly property color quoteText: Qt.tint(text, Qt.alpha(background, 0.28))
+    readonly property color quoteBar: Qt.tint(background, Qt.alpha(accent, 0.55))
+    readonly property color codeBackground: Qt.tint(background, Qt.alpha(text, 0.055))
+    readonly property color inlineCodeBackground: Qt.tint(background, Qt.alpha(text, 0.11))
+    readonly property color zebra: Qt.tint(background, Qt.alpha(text, 0.035))
+    readonly property color tableHeader: Qt.tint(background, Qt.alpha(text, 0.08))
+    readonly property color link: accent
+
+    // Prepended to every piece of rich text: Qt's rich text takes a style
+    // sheet, so inline code and links get the theme without the parser
+    // knowing any colors. Inline code is a little smaller, or the monospace
+    // font's taller line box pushes its line away from the others.
+    readonly property string richTextStyle: "<style>"
+        + "code { font-family: '" + monoFamily + "'; font-size: " + codeSize + "px; background-color: " + inlineCodeBackground
+        + "; color: " + text + "; }"
+        + "a { color: " + link + "; text-decoration: none; }"
+        + "</style>"
+
+    readonly property var headingScales: [2.0, 1.55, 1.28, 1.12, 1.0, 0.9]
+
+    function headingSize(level) {
+        return Math.round(bodySize * headingScales[Math.max(1, Math.min(6, level)) - 1])
+    }
+
+    readonly property FontMetrics bodyMetrics: FontMetrics {
+        font.pixelSize: style.bodySize
+    }
+
+    readonly property TextMetrics sampleLine: TextMetrics {
+        font.pixelSize: style.bodySize
+        // 75 characters of plain English prose.
+        text: "A line of this length reads easily, and the eye quickly finds the next one."
+    }
+}
