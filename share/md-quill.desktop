@@ -2,10 +2,15 @@
 Type=Application
 Name=MD Quill
 Name[de]=MD Quill
+GenericName=Markdown Reader
+GenericName[de]=Markdown-Betrachter
 Comment=Read Markdown files, beautifully rendered
 Comment[de]=Markdown-Dateien schön dargestellt lesen
+Keywords=markdown;md;reader;viewer;
+Keywords[de]=markdown;md;lesen;betrachter;
 Exec=md-quill %f
 Icon=md-quill
 Terminal=false
-Categories=Utility;
+Categories=Utility;TextTools;
+MimeType=text/markdown;text/x-markdown;
 StartupWMClass=md-quill
