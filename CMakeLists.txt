@@ -67,6 +67,11 @@ add_executable(images_tests tests/images_tests.cpp)
 target_link_libraries(images_tests PRIVATE md-quill_core Qt6::Test)
 add_test(NAME images_tests COMMAND images_tests)
 
+# File watcher: reports changes to the open file.
+add_executable(watcher_tests tests/watcher_tests.cpp)
+target_link_libraries(watcher_tests PRIVATE md-quill_core Qt6::Test)
+add_test(NAME watcher_tests COMMAND watcher_tests)
+
 # `cmake --install build --prefix ~/.local` puts the app in the launcher
 # before it is packaged; a package installs the same files under /usr.
 include(GNUInstallDirs)
