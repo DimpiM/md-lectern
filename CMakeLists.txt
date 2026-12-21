@@ -46,6 +46,11 @@ endfunction()
 add_md_quill_test(md-quill_tests src/resources.qrc)
 add_md_quill_test(ansicht_tests src/resources.qrc)
 add_md_quill_test(integration_tests src/resources.qrc)
+# Resizes, scrolls and reloads a large document hundreds of times and checks
+# that the reader's memory stays flat.
+add_md_quill_test(memory_tests src/resources.qrc)
+# Loads a 5 MB document and checks that it is quick and never blocks the window.
+add_md_quill_test(performance_tests src/resources.qrc)
 add_md_quill_test(parser_tests)
 add_md_quill_test(highlighter_tests)
 # Images: resolving sources and loading web images, against a local HTTP server.
