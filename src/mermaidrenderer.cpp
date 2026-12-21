@@ -146,7 +146,13 @@ QString MermaidRenderer::key(const QString &source, const QVariantMap &palette) 
 }
 
 DeferredMessage MermaidRenderer::drawingFailed(const QString &reason) {
-    return [reason] { return tr("The diagram could not be drawn: %1").arg(reason); };
+    return drawingFailed([reason] { return reason; });
+}
+
+// The reason is translated when the message is read, so it follows a
+// language switch as the rest of the message does.
+DeferredMessage MermaidRenderer::drawingFailed(const DeferredMessage &reason) {
+    return [reason] { return tr("The diagram could not be drawn: %1").arg(reason()); };
 }
 
 QString MermaidRenderer::svgPath(const QString &key) const {
@@ -177,7 +183,7 @@ QString MermaidRenderer::request(const QString &source, const QVariantMap &palet
         if (job->key == diagramKey && !job->reported)
             return {};
 
-    QString error;
+    DeferredMessage error;
     const QString configPath = writeConfig(palette, &error);
     if (configPath.isEmpty()) {
         reportFailure(diagramKey, drawingFailed(error));
@@ -241,9 +247,11 @@ int MermaidRenderer::runningCount() const {
 }
 
 // One config file per palette, in a folder that goes away with the renderer.
-QString MermaidRenderer::writeConfig(const QVariantMap &palette, QString *error) {
+QString MermaidRenderer::writeConfig(const QVariantMap &palette, DeferredMessage *error) {
     if (!m_configDirectory.isValid()) {
-        *error = "no temporary folder for the mmdc config: " + m_configDirectory.errorString();
+        *error = [reason = m_configDirectory.errorString()] {
+            return tr("no temporary folder for the mmdc config: %1").arg(reason);
+        };
         return {};
     }
     const QByteArray config = mermaidConfig(palette);
@@ -254,7 +262,7 @@ QString MermaidRenderer::writeConfig(const QVariantMap &palette, QString *error)
     QSaveFile file(path);
     file.setDirectWriteFallback(false);
     if (!file.open(QIODevice::WriteOnly) || file.write(config) != config.size() || !file.commit()) {
-        *error = "cannot write the mmdc config: " + file.errorString();
+        *error = [reason = file.errorString()] { return tr("cannot write the mmdc config: %1").arg(reason); };
         return {};
     }
     return path;
@@ -329,12 +337,15 @@ void MermaidRenderer::finishJob(Job *job, int exitCode, bool crashed) {
         const QByteArray output = job->process->readAllStandardOutput();
         const QByteArray errors = job->process->readAllStandardError();
         if (crashed || exitCode != 0) {
-            const DeferredMessage message = drawingFailed(shortenError(errors));
+            const QString reason = shortenError(errors);
+            const DeferredMessage message = reason.isEmpty()
+                ? drawingFailed(DeferredMessage([] { return tr("mmdc failed without saying why"); }))
+                : drawingFailed(reason);
             if (!crashed)
                 m_rejected.insert(job->key, message);
             reportFailure(job->key, message);
         } else if (!output.contains("<svg")) {
-            reportFailure(job->key, drawingFailed("mmdc returned no SVG"));
+            reportFailure(job->key, drawingFailed(DeferredMessage([] { return tr("mmdc returned no SVG"); })));
         } else {
             QDir().mkpath(m_cacheDirectory);
             QSaveFile file(svgPath(job->key));
@@ -487,8 +498,6 @@ QString MermaidRenderer::shortenError(const QByteArray &mmdcOutput) {
             break;
     }
     QString message = kept.join('\n').trimmed();
-    if (message.isEmpty())
-        return "mmdc failed without saying why";
     if (message.size() > MAX_ERROR_CHARACTERS)
         message = message.left(MAX_ERROR_CHARACTERS - 1) + QChar(0x2026);
     return message;

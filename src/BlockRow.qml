@@ -20,6 +20,23 @@ Item {
     default property alias content: body.data
 
     width: ListView.view ? ListView.view.width : 0
+    // Called by the window's H and L keys for the rows in view: whatever
+    // shown in the row scrolls sideways (code, a table, a diagram) moves.
+    function scrollSideways(direction) {
+        scrollSidewaysWithin(body, direction)
+    }
+    function scrollSidewaysWithin(item, direction) {
+        for (let i = 0; i < item.children.length; ++i) {
+            const child = item.children[i]
+            if (!child.visible)
+                continue
+            if (typeof child.scrollSideways === "function")
+                child.scrollSideways(direction)
+            else
+                scrollSidewaysWithin(child, direction)
+        }
+    }
+
     // Whole pixels, or the quote bars of neighbouring rows show seams.
     height: Math.ceil((index > 0 ? spacingAbove : 0) + contentHeight + spacingBelow)
 

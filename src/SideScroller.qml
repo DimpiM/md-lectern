@@ -3,7 +3,9 @@ import QtQuick.Controls
 
 // Content wider than its place scrolls sideways on its own, so it never
 // widens the page: a scroll bar while there is more to see, and the hidden
-// edge fading out. Its height is the content's plus the bar's.
+// edge fading out. Its height is the content's plus the bar's. The window's
+// H and L keys and Shift with the mouse wheel reach it too, since not every
+// mouse has a sideways wheel.
 Item {
     id: side
 
@@ -16,6 +18,13 @@ Item {
     readonly property real barHeight: horizontalBar.visible ? horizontalBar.height : 0
 
     implicitHeight: contentHeight + barHeight
+
+    // Half a view per step, so a step never skips anything unseen.
+    function scrollSideways(direction) {
+        const step = scroller.width * 0.5
+        const last = Math.max(0, scroller.contentWidth - scroller.width)
+        scroller.contentX = Math.max(0, Math.min(last, scroller.contentX + direction * step))
+    }
 
     Flickable {
         id: scroller
@@ -30,6 +39,15 @@ Item {
             id: horizontalBar
             policy: scroller.interactive ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
             visible: scroller.interactive
+        }
+
+        WheelHandler {
+            acceptedModifiers: Qt.ShiftModifier
+            enabled: scroller.interactive
+            onWheel: event => {
+                const delta = event.angleDelta.x !== 0 ? event.angleDelta.x : event.angleDelta.y
+                side.scrollSideways(-delta / 120 * 0.25)
+            }
         }
     }
 

@@ -130,8 +130,8 @@ ApplicationWindow {
         win.panels.leaveOutline()
     }
 
-    // H and L move the wide diagrams in view sideways, which the keyboard
-    // could not reach otherwise.
+    // H and L move the wide code, tables and diagrams in view sideways,
+    // which the keyboard could not reach otherwise.
     function scrollSideways(direction) {
         const rows = blocks.contentItem.children
         for (let i = 0; i < rows.length; ++i) {
@@ -548,7 +548,7 @@ ApplicationWindow {
                     { keys: "K / ↑", action: qsTr("Scroll up") },
                     { keys: qsTr("Space / PgDn"), action: qsTr("Next page") },
                     { keys: qsTr("Shift+Space / PgUp"), action: qsTr("Previous page") },
-                    { keys: "H / L · Shift+Wheel", action: qsTr("Move a wide diagram sideways") },
+                    { keys: qsTr("H / L · Shift+Wheel"), action: qsTr("Move a wide block sideways") },
                     { keys: qsTr("G / Home"), action: qsTr("Go to the top") },
                     { keys: qsTr("Shift+G / End"), action: qsTr("Go to the end") },
                     { keys: "T", action: qsTr("Show or hide the contents") },

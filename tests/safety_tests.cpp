@@ -6,6 +6,7 @@
 #include <QDBusConnectionInterface>
 #include <QDirIterator>
 #include <QElapsedTimer>
+#include <QFileInfo>
 #include <QProcess>
 #include <QSignalSpy>
 #include <QImage>
@@ -185,15 +186,21 @@ private slots:
     // highlighter is plain.
     void everyTextItemSaysHowToReadItsText() {
         QStringList missing;
-        int files = 0;
+        QStringList checked;
         QDirIterator qml(":/", {"*.qml"}, QDir::Files, QDirIterator::Subdirectories);
         while (qml.hasNext()) {
             const QString path = qml.next();
-            ++files;
+            checked << QFileInfo(path).fileName();
             missing << textItemsWithoutFormat(path, readResource(path));
         }
-        QVERIFY(files > 10);
         QVERIFY2(missing.isEmpty(), qPrintable(missing.join(", ")));
+
+        // A QML file left out of the resources would escape the check, so
+        // every one in the sources must have been read.
+        const QStringList sources = QDir(QStringLiteral(MDQUILL_TEST_DATA "/../../src")).entryList({"*.qml"}, QDir::Files);
+        QVERIFY(!sources.isEmpty());
+        for (const QString &source : sources)
+            QVERIFY2(checked.contains(source), qPrintable(source + " was not checked"));
     }
 
     void theFormatCheckFindsWhatItLooksFor() {

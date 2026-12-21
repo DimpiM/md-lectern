@@ -20,6 +20,7 @@
   "G / Home": "G / Pos1",
   "Go to the end": "Zum Ende",
   "Go to the top": "Zum Anfang",
+  "H / L · Shift+Wheel": "H / L · Shift+Mausrad",
   "HTML, shown as text": "HTML, als Text gezeigt",
   "Image from %1": "Bild von %1",
   "Keyboard shortcuts": "Tastenkürzel",
@@ -30,7 +31,7 @@
   "Markdown files": "Markdown-Dateien",
   "Mermaid diagram": "Mermaid-Diagramm",
   "Mermaid diagrams need the program mmdc, which is not installed. Install it with: %1": "Mermaid-Diagramme brauchen das Programm mmdc, das nicht installiert ist. Installieren mit: %1",
-  "Move a wide diagram sideways": "Breites Diagramm seitlich verschieben",
+  "Move a wide block sideways": "Breiten Block seitlich verschieben",
   "Next match": "Nächster Treffer",
   "Next page": "Nächste Seite",
   "No matches": "Keine Treffer",
@@ -68,5 +69,9 @@
   "There is no file chooser to open files with.": "Es gibt keine Dateiauswahl zum Öffnen von Dateien.",
   "This document has no headings.": "Dieses Dokument hat keine Überschriften.",
   "This file is empty": "Diese Datei ist leer",
-  "Try again": "Erneut versuchen"
+  "Try again": "Erneut versuchen",
+  "cannot write the mmdc config: %1": "die mmdc-Konfiguration kann nicht geschrieben werden: %1",
+  "mmdc failed without saying why": "mmdc ist ohne Begründung gescheitert",
+  "mmdc returned no SVG": "mmdc hat kein SVG geliefert",
+  "no temporary folder for the mmdc config: %1": "kein temporärer Ordner für die mmdc-Konfiguration: %1"
 }

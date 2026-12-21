@@ -111,7 +111,7 @@ private slots:
         QCOMPARE(MermaidRenderer::shortenError(output),
                  QString("Error: Parse error on line 2:\n...A -->\n------^\nExpecting NODE_STRING, got EOF"));
         QVERIFY(MermaidRenderer::shortenError(QByteArray(5000, 'x')).size() <= 600);
-        QVERIFY(!MermaidRenderer::shortenError("").isEmpty());
+        QVERIFY(MermaidRenderer::shortenError("").isEmpty());
     }
 
     void labelLinesBecomeTextQtCanPlace() {

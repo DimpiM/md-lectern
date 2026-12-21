@@ -38,7 +38,7 @@ memory, so resizing the window only re-wraps the text, and the memory goes back 
 | `K` / `↑` | Scroll up |
 | `Space` / `Page Down` | Next page |
 | `Shift+Space` / `Page Up` | Previous page |
-| `H` / `L`, `Shift`+wheel | Move a wide diagram sideways |
+| `H` / `L`, `Shift`+wheel | Move wide code, a table or a diagram sideways |
 | `G` / `Home` | Go to the top |
 | `Shift+G` / `End` | Go to the end |
 | `T` | Show or hide the table of contents |

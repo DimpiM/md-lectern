@@ -61,6 +61,7 @@ public:
     // Pure helpers, public so the tests can check them without a process.
     static QByteArray mermaidConfig(const QVariantMap &palette);
     static QString cacheKey(const QString &source, const QVariantMap &palette, const QString &version);
+    // Empty when mmdc said nothing before its stack trace.
     static QString shortenError(const QByteArray &mmdcOutput);
     static QByteArray adaptForQtSvg(const QByteArray &svg);
     static QString placeTextBaselines(QString svg);
@@ -76,7 +77,7 @@ private:
 
     void resolveMmdc();
     QString svgPath(const QString &key) const;
-    QString writeConfig(const QVariantMap &palette, QString *error);
+    QString writeConfig(const QVariantMap &palette, DeferredMessage *error);
     void startNextJobs();
     void startJob(Job *job);
     void finishJob(Job *job, int exitCode, bool crashed);
@@ -85,6 +86,7 @@ private:
     void dropJobs(const std::function<bool(const Job &job)> &unwanted);
     void reportFailure(const QString &key, const DeferredMessage &message);
     static DeferredMessage drawingFailed(const QString &reason);
+    static DeferredMessage drawingFailed(const DeferredMessage &reason);
     void removeJob(Job *job);
 
     QString m_cacheDirectory;

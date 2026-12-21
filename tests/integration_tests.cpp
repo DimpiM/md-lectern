@@ -227,11 +227,15 @@ private slots:
 
     // A diagram wider than the column shrinks to fit while its labels stay
     // readable; one that would get smaller scrolls sideways, also with H
-    // and L.
-    void wideDiagramsFitOrScrollSideways() {
+    // and L, as wide code and tables do.
+    void wideBlocksFitOrScrollSideways() {
         QTemporaryDir dir;
+        const QByteArray wideCode = "```\n" + QByteArray("wide ").repeated(80) + "\n```\n\n";
+        const QByteArray wideTable = "|" + QByteArray(" a long column |").repeated(20) + "\n|"
+                                     + QByteArray("---|").repeated(20) + "\n|" + QByteArray(" cell |").repeated(20) + "\n\n";
         QVERIFY(writeAtomically(dir.filePath("doc.md"), "```mermaid\nflowchart LR\n  fake:width=800\n```\n\n"
-                                                        "```mermaid\nflowchart LR\n  fake:width=3000\n```\n"));
+                                                        "```mermaid\nflowchart LR\n  fake:width=3000\n```\n\n"
+                                                        + wideCode + wideTable));
         Theme theme(dir.path());
         TextSize textSize(dir.filePath("shell.toml"), dir.filePath("theme-shell.toml"));
         Translator translator(dir.filePath("language"));
@@ -273,11 +277,20 @@ private slots:
         QVERIFY(wide);
         QCOMPARE(wide->property("contentWidth").toReal(), 0.6 * 3000);
         QVERIFY(wide->property("interactive").toBool());
-        QCOMPARE(wide->property("contentX").toReal(), 0.0);
+        QQuickItem *code = scroller(itemsOfType(list, "CodeBlock").value(0));
+        QQuickItem *table = scroller(itemsOfType(list, "TableBlock").value(0));
+        QVERIFY(code && code->property("interactive").toBool());
+        QVERIFY(table && table->property("interactive").toBool());
+
+        const QList<QQuickItem *> sideways{wide, code, table};
+        for (QQuickItem *item : sideways)
+            QCOMPARE(item->property("contentX").toReal(), 0.0);
         QTest::keyClick(window, Qt::Key_L);
-        QTRY_VERIFY(wide->property("contentX").toReal() > 0);
+        for (QQuickItem *item : sideways)
+            QTRY_VERIFY(item->property("contentX").toReal() > 0);
         QTest::keyClick(window, Qt::Key_H);
-        QTRY_COMPARE(wide->property("contentX").toReal(), 0.0);
+        for (QQuickItem *item : sideways)
+            QTRY_COMPARE(item->property("contentX").toReal(), 0.0);
     }
 
     // Flipping through themes asked mmdc for every diagram in every theme,

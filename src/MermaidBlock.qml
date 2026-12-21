@@ -22,13 +22,6 @@ BlockRow {
 
     contentHeight: hasDiagram ? diagramScroller.height : fallback.height
 
-    // Called by the window's H and L keys for the diagrams in view.
-    function scrollSideways(direction) {
-        const step = diagramScroller.width * 0.5
-        const last = Math.max(0, diagramScroller.contentWidth - diagramScroller.width)
-        diagramScroller.contentX = Math.max(0, Math.min(last, diagramScroller.contentX + direction * step))
-    }
-
     // The diagrams in view are drawn first: on being made or reused, and when
     // the backend asks for every diagram again, after a theme switch.
     function announce() {
@@ -44,24 +37,18 @@ BlockRow {
     // At its own size, or smaller to fit the column, so labels stay about as
     // large as the text around them; one that would get too small scrolls
     // sideways, like code.
-    Flickable {
+    SideScroller {
         id: diagramScroller
         visible: block.hasDiagram
         width: parent.width
-        height: diagram.height + (horizontalBar.visible ? horizontalBar.height : 0)
+        height: implicitHeight
         contentWidth: diagram.width
-        contentHeight: height
-        clip: true
-        flickableDirection: Flickable.HorizontalFlick
-        boundsBehavior: Flickable.StopAtBounds
-        interactive: contentWidth > width
+        contentHeight: diagram.height
+        fadeColor: block.reader.background
+        fadeWidth: Math.round(block.reader.bodySize * 2.5)
         // Diagrams read left to right in every language.
         LayoutMirroring.enabled: false
-        ScrollBar.horizontal: ScrollBar {
-            id: horizontalBar
-            policy: diagramScroller.interactive ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
-            visible: diagramScroller.interactive
-        }
+        LayoutMirroring.childrenInherit: true
 
         Image {
             id: diagram
@@ -75,25 +62,6 @@ BlockRow {
             // SVG anew; mipmaps keep the thin lines and labels from flickering.
             mipmap: true
         }
-
-        // The mouse wheel scrolls the page; with Shift it scrolls a wide
-        // diagram sideways, for mice without a sideways wheel.
-        WheelHandler {
-            acceptedModifiers: Qt.ShiftModifier
-            enabled: diagramScroller.interactive
-            onWheel: event => {
-                const delta = event.angleDelta.x !== 0 ? event.angleDelta.x : event.angleDelta.y
-                block.scrollSideways(-delta / 120 * 0.25)
-            }
-        }
-    }
-
-    ScrollHint {
-        visible: block.hasDiagram
-        flickable: diagramScroller
-        color: block.reader.background
-        fadeWidth: Math.round(block.reader.bodySize * 2.5)
-        bottomInset: horizontalBar.visible ? horizontalBar.height : 0
     }
 
     Column {
