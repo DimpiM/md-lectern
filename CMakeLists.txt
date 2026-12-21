@@ -40,6 +40,19 @@ target_link_libraries(md-quill_tests PRIVATE md-quill_core Qt6::Test)
 add_test(NAME md-quill_tests COMMAND md-quill_tests)
 set_tests_properties(md-quill_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 
+# --- Markdown parser (md4c) ---
+# md4c ships a pkg-config file; linking it into the core library reaches the
+# app and every test through md-quill_core.
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(MD4C REQUIRED IMPORTED_TARGET md4c)
+target_link_libraries(md-quill_core PRIVATE PkgConfig::MD4C)
+add_executable(parser_tests tests/parser_tests.cpp)
+target_link_libraries(parser_tests PRIVATE md-quill_core Qt6::Test)
+target_compile_definitions(parser_tests PRIVATE
+  MDQUILL_TEST_DATA="${CMAKE_SOURCE_DIR}/tests/data")
+add_test(NAME parser_tests COMMAND parser_tests)
+set_tests_properties(parser_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+
 # `cmake --install build --prefix ~/.local` puts the app in the launcher
 # before it is packaged; a package installs the same files under /usr.
 include(GNUInstallDirs)
