@@ -68,3 +68,20 @@ install(TARGETS md-quill RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES share/md-quill.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(FILES share/md-quill.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
 install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/md-quill)
+
+# --- Mermaid renderer tests ---------------------------------------------------
+# The fake mmdc in tests/ covers caching, sharing, errors and the time limit.
+# The real mmdc comes from npm, not from a package CI could install, so the
+# test against it is registered only where it is found, and CMake says so.
+add_executable(mermaid_tests tests/mermaid_tests.cpp)
+target_link_libraries(mermaid_tests PRIVATE md-quill_core Qt6::Test)
+add_test(NAME mermaid_tests COMMAND mermaid_tests)
+set_tests_properties(mermaid_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+find_program(MD_QUILL_MMDC mmdc HINTS $ENV{HOME}/.local/bin)
+if(MD_QUILL_MMDC)
+  add_test(NAME mermaid_real_mmdc COMMAND mermaid_tests realMmdcDrawsTheDiagram)
+  set_tests_properties(mermaid_real_mmdc PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;MD_QUILL_REAL_MMDC=${MD_QUILL_MMDC}" TIMEOUT 90)
+else()
+  message(STATUS "mmdc not found: the test against the real Mermaid CLI is not registered")
+endif()
