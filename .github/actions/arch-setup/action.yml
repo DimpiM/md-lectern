@@ -1,0 +1,22 @@
+name: Set up Arch
+description: Installs what packaging/PKGBUILD lists, and makes a user and a locale like a desktop's. Needs a checkout and an up-to-date system.
+
+runs:
+  using: composite
+  steps:
+    - name: Install the package's dependencies
+      shell: bash
+      run: |
+        source packaging/PKGBUILD
+        pacman -S --noconfirm --needed base-devel "${depends[@]}" "${makedepends[@]}" "${checkdepends[@]}"
+
+    - name: Set up a user and a locale like a desktop's
+      # Root can read any file, so tests about unreadable ones need an ordinary user, with a second group for tests that change a file's group; makepkg refuses root as well; and the container generates no locale.
+      shell: bash
+      run: |
+        useradd -m tester
+        groupadd other
+        usermod -aG other tester
+        chown -R tester .
+        sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen
+        locale-gen

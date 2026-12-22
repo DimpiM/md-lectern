@@ -1,0 +1,128 @@
+name: Release
+
+# A tag v<version> builds, tests and publishes the package. Started by hand, it does
+# everything but publish, and the package is left as an artifact of the run.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Omarchy's packages trail Arch's by days or weeks, and a binary built against a newer Qt or
+  # glibc doesn't start on an older one, while the reverse works. So the package is built there.
+  OMARCHY_MIRROR: 'Server = https://stable-mirror.omarchy.org/$repo/os/$arch'
+
+jobs:
+  package:
+    name: Test and package
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Move the system to Omarchy's packages and install git for the checkout
+        # The second u lets pacman downgrade what the image has newer.
+        run: |
+          echo "$OMARCHY_MIRROR" > /etc/pacman.d/mirrorlist
+          pacman -Syyuu --noconfirm --needed git
+
+      - uses: actions/checkout@v7
+
+      - name: Check that the tag names the package's version
+        if: github.ref_type == 'tag'
+        run: |
+          source packaging/PKGBUILD
+          if [[ $GITHUB_REF_NAME != "v$pkgver" ]]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but pkgver in packaging/PKGBUILD is $pkgver."
+            exit 1
+          fi
+
+      - uses: ./.github/actions/arch-setup
+
+      - name: Build, test and package
+        # makepkg runs every test on the very build it packages.
+        run: su tester -c 'cd packaging && LANG=en_US.UTF-8 makepkg'
+
+      - name: Write the checksum
+        run: |
+          cd packaging
+          for package in *.pkg.tar.zst; do
+            sha256sum "$package" > "$package.sha256"
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: packaging/*.pkg.tar.zst*
+          if-no-files-found: error
+
+  try:
+    name: Install and start (${{ matrix.system }})
+    needs: package
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    strategy:
+      matrix:
+        system: [omarchy, arch]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Update the system
+        run: |
+          if [[ ${{ matrix.system }} == omarchy ]]; then
+            echo "$OMARCHY_MIRROR" > /etc/pacman.d/mirrorlist
+          fi
+          pacman -Syyuu --noconfirm
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+
+      - name: Install the package
+        run: |
+          sha256sum --check ./*.sha256
+          pacman -U --noconfirm ./*.pkg.tar.zst
+          pacman -Qkk md-quill
+
+      - name: Start it with a document
+        # The app draws its window offscreen, saves it as a picture and quits. Only what the package itself depends on is installed here, so a missing dependency shows.
+        run: |
+          useradd -m reader
+          cat > /tmp/start.sh <<'SCRIPT'
+          set -euo pipefail
+          export QT_QPA_PLATFORM=offscreen QT_FORCE_STDERR_LOGGING=1
+          version=$(pacman -Q md-quill | sed 's/.* \(.*\)-.*/\1/')
+          [[ $(md-quill --version) == "md-quill $version" ]]
+          printf '# Hello\n\n```cpp\nint answer = 42;\n```\n' > ~/hello.md
+          OMARCHY_LOOK_SCREENSHOT=$HOME/window.png timeout 60 md-quill ~/hello.md 2>&1 | tee ~/log
+          test -s ~/window.png
+          if grep -E 'qrc:|QQml|is not installed|cannot open|No such' ~/log; then
+            exit 1
+          fi
+          SCRIPT
+          su - reader -c 'bash /tmp/start.sh'
+
+  release:
+    name: Publish the release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [package, try]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
+            --title "MD Quill ${GITHUB_REF_NAME#v}" ./*.pkg.tar.zst ./*.sha256

@@ -1,2 +1,5 @@
 build/
 .claude/settings.local.json
+/packaging/pkg/
+/packaging/src/
+/packaging/*.pkg.tar.zst

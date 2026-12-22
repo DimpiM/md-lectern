@@ -22,7 +22,7 @@
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     app.setApplicationName("md-quill");
-    app.setApplicationVersion("0.1.0");
+    app.setApplicationVersion(MD_QUILL_VERSION);
 
     // Matches the window to md-quill.desktop, so the compositor (Wayland app_id)
     // and the launcher pick up the installed icon. The compiled-in copy covers

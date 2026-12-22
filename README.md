@@ -30,6 +30,48 @@ memory, so resizing the window only re-wraps the text, and the memory goes back 
   you are reading; `/` finds text in the whole document, in the background, ignoring case.
 - **Text size** follows Omarchy's `omarchy display text size`, plus its own zoom.
 
+## Install
+
+The package is for [Omarchy](https://omarchy.org) and Arch Linux on x86_64, with a current Qt 6.
+It is built against the Qt in Omarchy's stable channel, so bring the system up to date first.
+
+Download `md-quill-<version>-1-x86_64.pkg.tar.zst` and its `.sha256` file from the
+[latest release](https://github.com/DimpiM/md-quill/releases/latest), then, in that folder:
+
+```bash
+sha256sum -c md-quill-*.pkg.tar.zst.sha256
+sudo pacman -U md-quill-*.pkg.tar.zst
+```
+
+`pacman` brings in everything else MD Quill needs, and `sudo pacman -R md-quill` removes it again.
+A new version is installed the same way; it does not arrive with system updates.
+
+Or build the same package yourself, tests included:
+
+```bash
+git clone https://github.com/DimpiM/md-quill.git
+cd md-quill/packaging
+makepkg -si
+```
+
+Mermaid diagrams also need `mmdc`, which is optional: see [Mermaid diagrams](#mermaid-diagrams).
+
+**An older copy in `~/.local` hides the package.** If you once installed MD Quill with
+`cmake --install build --prefix ~/.local`, the launcher and the terminal keep starting that copy.
+Remove it:
+
+```bash
+rm -f ~/.local/bin/md-quill ~/.local/share/applications/md-quill.desktop \
+  ~/.local/share/icons/hicolor/scalable/apps/md-quill.svg
+rm -rf ~/.local/share/licenses/md-quill
+```
+
+To make MD Quill the default app for Markdown files:
+
+```bash
+xdg-mime default md-quill.desktop text/markdown
+```
+
 ## Keyboard
 
 | Key | Action |
@@ -56,10 +98,13 @@ memory, so resizing the window only re-wraps the text, and the memory goes back 
 
 ## Dependencies
 
-- Qt 6 (base, declarative, SVG, Wayland), which Omarchy already has.
+The package pulls these in; [`packaging/PKGBUILD`](packaging/PKGBUILD) is the full list.
+
+- Qt 6: `qt6-base`, `qt6-declarative`, `qt6-svg` and `qt6-imageformats` (for WebP and TIFF pictures).
 - [md4c](https://github.com/mity/md4c), the Markdown parser: `md4c` on Arch.
 - [KSyntaxHighlighting](https://invent.kde.org/frameworks/syntax-highlighting), for colored code:
   `syntax-highlighting` on Arch.
+- `xdg-desktop-portal`, for the file dialog.
 - Optional, for Mermaid diagrams: the Mermaid CLI `mmdc` and Chromium. Without them a diagram is
   shown as its source, with a note saying what is missing.
 
@@ -90,25 +135,28 @@ Diagrams are cached in `~/.cache/md-quill/mermaid/`, pictures from the internet 
 
 Whether the table of contents is open is remembered in `~/.config/md-quill/md-quill.conf`.
 
-## Build, test, install
+## Develop
 
 ```bash
 bin/build          # configures and builds into build/
 bin/test           # builds, then runs every test offscreen
-cmake --install build --prefix ~/.local
 ```
 
-The install puts `md-quill`, its launcher entry and its icon under `~/.local`, so MD Quill shows up
-in the app launcher (`Super + Space`). To make it the default app for Markdown files:
+To try a build in the app launcher (`Super + Space`) without packaging it, install it for your user
+only, and remove it again before you use the package:
 
 ```bash
-xdg-mime default md-quill.desktop text/markdown
+cmake --install build --prefix ~/.local
+xargs rm < build/install_manifest.txt
 ```
 
 The tests drive the real window offscreen and fail on any QML warning. Among them,
 `memory_tests` resizes and scrolls a large document hundreds of times and reloads it 50 times,
 and checks that the memory stays flat; `performance_tests` loads a 5 MB document and checks that
 it is quick and never blocks the window.
+
+To release a version, set `pkgver` in `packaging/PKGBUILD`, commit, and push the tag `v<pkgver>`.
+GitHub then tests, builds and tries the package, and publishes it as a release.
 
 ## License
 

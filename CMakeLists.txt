@@ -1,5 +1,10 @@
 cmake_minimum_required(VERSION 3.21)
-project(md-quill LANGUAGES CXX)
+
+# The version is written once, in the package's recipe.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS packaging/PKGBUILD)
+file(STRINGS packaging/PKGBUILD md-quill_version REGEX "^pkgver=")
+string(REPLACE "pkgver=" "" md-quill_version "${md-quill_version}")
+project(md-quill VERSION ${md-quill_version} LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -32,6 +37,7 @@ target_link_libraries(md-quill_core PRIVATE PkgConfig::MD4C)
 
 add_executable(md-quill src/main.cpp src/resources.qrc)
 target_link_libraries(md-quill PRIVATE md-quill_core)
+target_compile_definitions(md-quill PRIVATE MD_QUILL_VERSION="${PROJECT_VERSION}")
 
 # Every test runs offscreen. The ones that load QML carry the resources.
 enable_testing()
@@ -43,6 +49,9 @@ function(add_md_quill_test name)
   set_tests_properties(${name} PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 endfunction()
 
+add_test(NAME version COMMAND md-quill --version)
+set_tests_properties(version PROPERTIES
+  ENVIRONMENT QT_QPA_PLATFORM=offscreen PASS_REGULAR_EXPRESSION "^md-quill ${PROJECT_VERSION}\n$")
 add_md_quill_test(md-quill_tests src/resources.qrc)
 add_md_quill_test(ansicht_tests src/resources.qrc)
 add_md_quill_test(integration_tests src/resources.qrc)

@@ -1,0 +1,46 @@
+# Builds the checkout this file lies in, so a clone, a tag and CI all package
+# exactly the source beside them: `cd packaging && makepkg -si`.
+#
+# This file is the one list of what MD Quill needs, which CI reads too, and
+# pkgver is the one place its version is written: CMake reads it from here, and
+# a release is tagged v<pkgver>.
+pkgname=md-quill
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='A fast, good-looking Markdown reader for Omarchy'
+arch=('x86_64')
+url='https://github.com/DimpiM/md-quill'
+license=('MIT')
+options=('!debug')
+depends=(
+  'glibc'
+  'hicolor-icon-theme'
+  'libgcc'
+  'libstdc++'
+  'md4c'
+  'qt6-base'
+  'qt6-declarative'
+  'qt6-imageformats' # Qt's readers for WebP and TIFF pictures.
+  'qt6-svg'          # Diagrams and SVG pictures, and the icon engine for the app's own icon.
+  'syntax-highlighting'
+  'xdg-desktop-portal' # The file dialog.
+)
+makedepends=('cmake')
+# The tests lay out real text, which takes a font, and start a private D-Bus.
+checkdepends=('dbus' 'ttf-liberation')
+# mmdc comes only from npm, so it can't be a dependency; the README explains it.
+optdepends=('chromium: Mermaid diagrams, together with mmdc from npm (@mermaid-js/mermaid-cli)')
+
+build() {
+  cmake -S "$startdir/.." -B "$srcdir/build" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+  cmake --build "$srcdir/build" -j"$(nproc)"
+}
+
+check() {
+  QT_QPA_PLATFORM=offscreen dbus-run-session -- \
+    ctest --test-dir "$srcdir/build" --output-on-failure --no-tests=error
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+}
