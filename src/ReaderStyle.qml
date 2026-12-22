@@ -27,14 +27,15 @@ QtObject {
     readonly property string monoFamily: "monospace"
     // Line pitch in em, as GitHub sets it. QML's proportional line height
     // multiplies the font's own line box (about 1.2 em for Inter), not the
-    // pixel size, so the factors below divide that box out again.
+    // pixel size, so the factors below divide that box out again. Qt rounds
+    // a line's box up to whole pixels, while FontMetrics keeps the fraction.
     readonly property real bodyLineEm: 1.5
     readonly property real codeLineEm: 1.45
     readonly property real headingLineEm: 1.25
-    readonly property real fontLineBox: bodyMetrics.height / bodySize
+    readonly property real fontLineBox: Math.ceil(bodyMetrics.height) / bodySize
     readonly property real lineHeight: bodyLineEm / fontLineBox
     readonly property real headingLineHeight: headingLineEm / fontLineBox
-    readonly property real codeLineHeight: codeLineEm * codeSize / codeMetrics.height
+    readonly property real codeLineHeight: codeLineEm * codeSize / Math.ceil(codeMetrics.height)
     // About 75 characters a line: the room the text needs before anything
     // else may sit beside it. Measured on ordinary prose, since a font's
     // average character width counts capitals and wide glyphs alike.
