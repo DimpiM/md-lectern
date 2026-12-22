@@ -222,7 +222,7 @@ ApplicationWindow {
         interval: win.settleMs
     }
 
-    readonly property real lineStep: page.bodyLineHeight * 3
+    readonly property real lineStep: page.bodyLineHeight * 4.5
     readonly property real pageStep: blocks.height * 0.9
 
     Shortcut { sequence: "?"; enabled: !win.typing; onActivated: help.opened ? help.close() : help.open() }

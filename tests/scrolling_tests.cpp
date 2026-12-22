@@ -4,6 +4,7 @@
 #include <QPointF>
 #include <QSignalSpy>
 #include <QWheelEvent>
+#include <QtMath>
 
 #include "readerwindow.h"
 
@@ -13,10 +14,15 @@ using ReaderWindow::Reader;
 using ReaderWindow::writeFile;
 
 constexpr int notchAngle = 120;
-constexpr int notchLines = 4;
+constexpr int notchLines = 7;
+constexpr qreal keyLines = 4.5;
+// How far the page goes for each pixel the fingers do.
+constexpr qreal fingerGain = 1.5;
 constexpr int windowHeight = 800;
 // Long enough for a step to have come to rest, and well short of a drift.
 constexpr int settleMs = 400;
+constexpr qreal longestStepSeconds = 0.17;
+constexpr qreal longestCoastSeconds = 1.25;
 constexpr int gestureStepMs = 8;
 constexpr int photoWidth = 3000;
 constexpr int photoHeight = 40;
@@ -68,6 +74,15 @@ class ScrollingTests : public QObject {
 
     bool moving() const { return scroller()->property("frames").value<QObject *>()->property("running").toBool(); }
     qreal heldSpeed() const { return scroller()->property("heldSpeed").toReal(); }
+
+    // Steps the animation itself, so a busy machine changes nothing.
+    qreal secondsToRest() {
+        constexpr int framesPerSecond = 1000;
+        int frames = 0;
+        for (; moving() && frames < 5 * framesPerSecond; ++frames)
+            QMetaObject::invokeMethod(scroller(), "advance", Q_ARG(QVariant, 1.0 / framesPerSecond));
+        return qreal(frames) / framesPerSecond;
+    }
 
     QObject *style() const {
         return QuickItems::named(m_reader->window->contentItem(), "outline")->property("reader").value<QObject *>();
@@ -182,7 +197,7 @@ private slots:
         QVERIFY(qAbs(position() - start - notch()) < 1);
         const qreal beforeSwipe = position();
         swipe({0, -10}, 5);
-        QCOMPARE(position() - beforeSwipe, 50.0);
+        QCOMPARE(position() - beforeSwipe, 50 * fingerGain);
     }
 
     // --- The touchpad -----------------------------------------------------
@@ -202,7 +217,7 @@ private slots:
             moveFingers({0, -10});
             QTest::qWait(gestureStepMs);
         }
-        QCOMPARE(position() - start, 100.0);
+        QCOMPARE(position() - start, 100 * fingerGain);
     }
 
     void thePageFollowsTheFingers() {
@@ -211,10 +226,46 @@ private slots:
         send({}, {}, Qt::ScrollBegin, Qt::MouseEventNotSynthesized);
         for (int i = 1; i <= 20; ++i) {
             moveFingers({0, -7});
-            QCOMPARE(position(), start + i * 7);
+            QCOMPARE(position(), start + i * 7 * fingerGain);
             QTest::qWait(gestureStepMs);
-            QCOMPARE(position(), start + i * 7);
+            QCOMPARE(position(), start + i * 7 * fingerGain);
         }
+    }
+
+    // The list may round its position, as it does for a while after a jump;
+    // slow fingers must not lose or gain a part of every pixel to that.
+    void slowFingersCoverTheirWholeWayDespiteRounding() {
+        open(paragraphs(200));
+        m_list->setProperty("pixelAligned", true);
+        const qreal start = position();
+        swipe({0, -1}, 21);
+        QVERIFY2(qAbs(position() - start - 21 * fingerGain) < 1, qPrintable(QString::number(position() - start)));
+    }
+
+    // The page coasts at the speed it had, not at one the gain raised twice.
+    void coastingStartsAtThePagesOwnSpeed() {
+        open(paragraphs(200));
+        send({}, {}, Qt::ScrollBegin, Qt::MouseEventNotSynthesized);
+        // Before the first event, which takes a while to show its rows.
+        QElapsedTimer swiping;
+        swiping.start();
+        moveFingers({0, -10});
+        const qreal swipeStart = position();
+        // Shorter than the time a lift looks back over.
+        for (int i = 0; i < 6; ++i) {
+            QTest::qWait(gestureStepMs);
+            moveFingers({0, -10});
+        }
+        const qreal speed = (position() - swipeStart) / (swiping.nsecsElapsed() / 1e9);
+        liftFingers();
+        const qreal coastTime = scroller()->property("coastSettleTime").toReal();
+        const qreal before = position();
+        QMetaObject::invokeMethod(scroller(), "advance", Q_ARG(QVariant, 0.001));
+        const qreal startingSpeed = (position() - before) / 0.001;
+        // The frame a lift shows at once has already slowed the page a little.
+        const qreal wanted = speed * qExp(-(1.0 / 60) / coastTime);
+        QVERIFY2(qAbs(startingSpeed - wanted) < wanted * 0.1,
+                 qPrintable(QString("%1, not %2").arg(startingSpeed).arg(wanted)));
     }
 
     void liftingMovingFingersCoasts() {
@@ -246,7 +297,7 @@ private slots:
         const qreal start = position();
         for (int i = 0; i < 10; ++i)
             moveFingers({0, -3}, Qt::NoScrollPhase);
-        QCOMPARE(position(), start + 30);
+        QCOMPARE(position(), start + 30 * fingerGain);
     }
 
     // --- The keys ---------------------------------------------------------
@@ -272,6 +323,32 @@ private slots:
         const qreal rested = position();
         QTest::qWait(100);
         QCOMPARE(position(), rested);
+    }
+
+    // --- The time it takes ------------------------------------------------
+
+    // Going further must not mean moving for longer.
+    void everyMovementComesToRestSoon() {
+        open(paragraphs(400));
+        turnWheel(-notchAngle);
+        const qreal wheel = secondsToRest();
+        QTest::keyClick(m_reader->window, Qt::Key_J);
+        const qreal key = secondsToRest();
+        swipe({0, -10}, 20);
+        liftFingers();
+        const qreal coast = secondsToRest();
+        QVERIFY2(wheel <= longestStepSeconds, qPrintable(QString::number(wheel)));
+        QVERIFY2(key <= longestStepSeconds, qPrintable(QString::number(key)));
+        QVERIFY2(coast <= longestCoastSeconds, qPrintable(QString::number(coast)));
+    }
+
+    void aKeyPressMovesItsLines() {
+        open(paragraphs(200));
+        const qreal start = position();
+        QTest::keyClick(m_reader->window, Qt::Key_J);
+        QTest::qWait(settleMs);
+        const qreal wanted = keyLines * style()->property("bodyLineHeight").toReal();
+        QVERIFY2(qAbs(position() - start - wanted) < 1, qPrintable(QString::number(position() - start)));
     }
 
     // Two quick presses are two steps, not a held key.

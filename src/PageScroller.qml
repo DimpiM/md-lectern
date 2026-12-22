@@ -17,17 +17,20 @@ QtObject {
     // The reader moved the page, so nothing may hold it in place any more.
     signal readerScrolled()
 
-    readonly property real wheelLines: 4
+    readonly property real wheelLines: 7
     readonly property real wheelNotchAngle: 120
+    // How far the page goes for each pixel the fingers do.
+    readonly property real fingerGain: 1.5
 
     readonly property real firstFrameTime: 1 / 60
     // After this many seconds about a third of the distance is left.
-    readonly property real stepSettleTime: 0.035
+    readonly property real stepSettleTime: 0.031
     readonly property real coastSettleTime: 0.32
     readonly property real arrivedDistance: 0.5
-    // Pixels a second. Slower than the lowest, coasting looks like creeping.
-    readonly property real lowestCoastSpeed: 30
-    readonly property real highestCoastSpeed: 8000
+    // Pixels a second of the page. Slower than the lowest, coasting looks like
+    // creeping. Both grow with the gain, or a faster page would coast for longer.
+    readonly property real lowestCoastSpeed: 30 * fingerGain
+    readonly property real highestCoastSpeed: 8000 * fingerGain
     // How far back a lift of the fingers looks for their speed.
     readonly property int fingerSampleMs: 80
     // Fingers that rested this long before lifting don't throw the page.
@@ -58,9 +61,13 @@ QtObject {
     }
 
     function stop() {
+        endAnimation()
+        unshown = 0
+    }
+
+    function endAnimation() {
         remaining = 0
         heldSpeed = 0
-        unshown = 0
         frames.stop()
     }
 
@@ -99,9 +106,12 @@ QtObject {
             moveBy(heldSpeed * stepSettleTime, stepSettleTime)
     }
 
-    function moveFingers(distance) {
+    // What rounding took off the last event stays in `unshown` for this one:
+    // slow fingers move the page by little more than a pixel at a time.
+    function moveFingers(fingerDistance) {
         readerScrolled()
-        stop()
+        endAnimation()
+        const distance = fingerDistance * fingerGain
         const now = Date.now()
         fingerSamples = recentSamples(now).concat({ time: now, distance: distance })
         shift(distance)
@@ -118,7 +128,8 @@ QtObject {
         return fingerSamples.filter(sample => now - sample.time <= fingerSampleMs)
     }
 
-    // Pixels a second over the last moments of the gesture.
+    // How fast the page went over the last moments of the gesture, in pixels a
+    // second. The samples hold its own way, so the gain is already in them.
     function fingerSpeed() {
         const now = Date.now()
         const recent = recentSamples(now)
