@@ -48,8 +48,10 @@ BlockRow {
 
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        // Wide cells wrap rather than make one column take the page.
-                        Layout.maximumWidth: block.reader.bodySize * 22
+                        // Wide cells wrap rather than make one column take the
+                        // page, but not before the columns fill it.
+                        Layout.maximumWidth: Math.max(block.reader.bodySize * 22,
+                                                      Math.floor((frame.parent.width - 2 * frame.border.width) / grid.columns))
                         topPadding: Math.round(block.reader.bodySize * 0.45)
                         bottomPadding: topPadding
                         leftPadding: Math.round(block.reader.bodySize * 0.8)

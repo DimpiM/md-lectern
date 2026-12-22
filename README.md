@@ -11,7 +11,7 @@ memory, so resizing the window only re-wraps the text, and the memory goes back 
 ## What it does
 
 - **GitHub-flavored Markdown**: headings, lists (nested, numbered, task lists), quotes, tables,
-  strikethrough, autolinks and rules, in a centered column that is comfortable to read.
+  strikethrough, autolinks and rules, in a column that follows the window's width.
 - **Colored code** for hundreds of languages, in the colors of the current Omarchy theme.
 - **Mermaid diagrams**, drawn in the theme's colors and cached, so the second look is instant.
 - **Pictures**: local files, SVG and embedded `data:` images show right away. Pictures from the
@@ -24,6 +24,8 @@ memory, so resizing the window only re-wraps the text, and the memory goes back 
   also for editors that save by replacing the file.
 - **Opens big files without freezing**: parsing and coloring run in the background. A 5 MB
   document loads in about a tenth of a second.
+- **Scrolls smoothly**: the wheel answers at once and every notch counts, the page follows your
+  fingers on a touchpad, and a held key moves it evenly. A new window width keeps your place.
 - **Table of contents and search**: `T` shows the headings beside the text and marks the one
   you are reading; `/` finds text in the whole document, in the background, ignoring case.
 - **Text size** follows Omarchy's `omarchy display text size`, plus its own zoom.

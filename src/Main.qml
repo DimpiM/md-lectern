@@ -23,12 +23,17 @@ ApplicationWindow {
     readonly property bool hasBlocks: blocks.count > 0
     // The space beside the column never drops below this, so text doesn't
     // touch the window's edge in a narrow window.
-    readonly property int sideMargin: Math.round(page.bodySize * 1.6)
+    readonly property int smallestSideMargin: Math.round(page.bodySize * 1.6)
+    // The column takes the page's width, less margins that grow with it.
+    readonly property real sideMarginShare: 0.06
+    readonly property int sideMargin: Math.max(smallestSideMargin, Math.round(blocks.width * sideMarginShare))
+    readonly property real availableColumnWidth: Math.max(120, blocks.width - 2 * sideMargin)
+    onAvailableColumnWidthChanged: rewrap()
 
     // The table of contents sits beside the page when the window has room
     // for both, and over the page otherwise, rather than squeezing the text.
     readonly property int outlineWidth: Math.max(220, Math.min(360, Math.round(page.bodySize * 15)))
-    readonly property bool outlineDocked: width - outlineWidth >= page.maxColumnWidth + 2 * sideMargin
+    readonly property bool outlineDocked: width - outlineWidth >= page.comfortableColumnWidth + 2 * smallestSideMargin
     // Which panels are open and which has the keys is decided in C++.
     readonly property var panels: backend.panels
     readonly property bool outlineShown: panels.outlineShown
@@ -52,7 +57,7 @@ ApplicationWindow {
         id: page
         baseSize: textSize.baseSize
         zoom: backend.zoom
-        columnWidth: Math.max(120, Math.min(maxColumnWidth, blocks.width - 2 * win.sideMargin))
+        pixelRatio: Screen.devicePixelRatio
         background: theme.background
         text: theme.foreground
         accent: theme.accent
@@ -62,26 +67,24 @@ ApplicationWindow {
         currentMatchText: theme.accentForeground
     }
 
-    // Scrolls by a distance, eased, and from where a running scroll is
-    // heading, so a held key keeps its pace.
-    function scrollBy(distance) {
-        holdingEnd.stop()
-        holdingRow.stop()
-        const top = blocks.originY - blocks.topMargin
-        const bottom = Math.max(top, lastContentY())
-        const from = scrolling.running ? scrolling.to : blocks.contentY
-        scrolling.stop()
-        scrolling.to = Math.max(top, Math.min(bottom, from + distance))
-        scrolling.start()
+    PageScroller {
+        id: scroller
+        objectName: "scroller"
+        view: blocks
+        lineHeight: page.bodyLineHeight
+        onReaderScrolled: win.letGo()
     }
 
-    function lastContentY() {
-        return blocks.originY + blocks.contentHeight + blocks.bottomMargin - blocks.height
+    // Whatever keeps the page in place ends once the reader moves it.
+    function letGo() {
+        holdingEnd.stop()
+        holdingRow.stop()
+        holdingPlace.stop()
     }
 
     function jumpTo(end) {
-        scrolling.stop()
-        holdingRow.stop()
+        scroller.stop()
+        win.letGo()
         // Positioning makes the rows at that end, so the list knows their
         // true heights, but it stops short of the list's margins.
         if (end) {
@@ -89,16 +92,15 @@ ApplicationWindow {
             stickToEnd()
             holdingEnd.restart()
         } else {
-            holdingEnd.stop()
             blocks.positionViewAtBeginning()
-            blocks.contentY = blocks.originY - blocks.topMargin
+            blocks.contentY = scroller.firstContentY()
         }
     }
 
     // Brings a block into sight: a heading at the top, a match anywhere.
     function showRow(row, mode) {
-        scrolling.stop()
-        holdingEnd.stop()
+        scroller.stop()
+        win.letGo()
         win.heldRow = row
         win.heldMode = mode
         blocks.positionViewAtIndex(row, mode)
@@ -113,6 +115,56 @@ ApplicationWindow {
     function holdRow() {
         if (holdingRow.running && win.heldRow >= 0 && win.heldRow < blocks.count)
             blocks.positionViewAtIndex(win.heldRow, win.heldMode)
+    }
+
+    // The text at the top of the page: its row, and how far into the row as
+    // a share of its height. Row -1 is the very top, above the first row.
+    function currentPlace() {
+        const row = blocks.contentY <= blocks.originY ? -1 : blocks.indexAt(blocks.width / 2, blocks.contentY)
+        const item = row >= 0 ? blocks.itemAtIndex(row) : null
+        return item ? { row: row, share: (blocks.contentY - item.y) / item.height }
+                    : { row: -1, share: 0 }
+    }
+
+    // A new width gives every row a new height, which would carry the text
+    // away from the reader. The place is taken before the rows re-wrap and
+    // kept through a whole drag, or its rounding would add up.
+    property var heldPlace: ({ row: -1, share: 0 })
+    property real heldContentY: 0
+    function rewrap() {
+        const alreadyHeld = holdingPlace.running && blocks.contentY === win.heldContentY
+        if (!alreadyHeld)
+            win.heldPlace = win.currentPlace()
+        page.columnWidth = win.availableColumnWidth
+        if (!win.hasBlocks || holdingEnd.running || holdingRow.running)
+            return
+        blocks.forceLayout()
+        win.putBackPlace()
+        holdingPlace.restart()
+    }
+
+    function putBackPlace() {
+        const top = scroller.firstContentY()
+        const item = win.heldPlace.row >= 0 ? blocks.itemAtIndex(win.heldPlace.row) : null
+        const place = item ? Math.round(item.y + win.heldPlace.share * item.height) : top
+        blocks.contentY = Math.max(top, Math.min(scroller.lastContentY(), place))
+        win.heldContentY = blocks.contentY
+    }
+
+    // The page moved by any other hand is no longer held.
+    function holdPlace() {
+        if (holdingPlace.running && blocks.contentY === win.heldContentY)
+            putBackPlace()
+    }
+
+    // The rows settle over a few frames; keep to whatever was asked for.
+    function holdOn() {
+        if (holdingEnd.running)
+            win.stickToEnd()
+        if (holdingRow.running)
+            Qt.callLater(win.holdRow)
+        if (holdingPlace.running)
+            Qt.callLater(win.holdPlace)
     }
 
     // A match stays put when its block is in full view below the search
@@ -143,7 +195,7 @@ ApplicationWindow {
     }
 
     function stickToEnd() {
-        blocks.contentY = Math.max(blocks.originY - blocks.topMargin, lastContentY())
+        blocks.contentY = scroller.lastContentY()
     }
 
     // Rows made at the end only learn their wrapped height a moment later,
@@ -159,12 +211,9 @@ ApplicationWindow {
         interval: 400
     }
 
-    NumberAnimation {
-        id: scrolling
-        target: blocks
-        property: "contentY"
-        duration: 140
-        easing.type: Easing.OutCubic
+    Timer {
+        id: holdingPlace
+        interval: 400
     }
 
     readonly property real lineStep: page.bodyLineHeight * 3
@@ -175,15 +224,15 @@ ApplicationWindow {
     Shortcut {
         sequences: ["J", "Down"]
         enabled: !win.typing
-        onActivated: win.outlineKeys ? outlinePane.moveSelection(1) : win.scrollBy(win.lineStep)
+        onActivated: win.outlineKeys ? outlinePane.moveSelection(1) : scroller.pressKey(win.lineStep)
     }
     Shortcut {
         sequences: ["K", "Up"]
         enabled: !win.typing
-        onActivated: win.outlineKeys ? outlinePane.moveSelection(-1) : win.scrollBy(-win.lineStep)
+        onActivated: win.outlineKeys ? outlinePane.moveSelection(-1) : scroller.pressKey(-win.lineStep)
     }
-    Shortcut { sequences: ["Space", "PgDown"]; enabled: !win.typing; onActivated: win.scrollBy(win.pageStep) }
-    Shortcut { sequences: ["Shift+Space", "PgUp"]; enabled: !win.typing; onActivated: win.scrollBy(-win.pageStep) }
+    Shortcut { sequences: ["Space", "PgDown"]; enabled: !win.typing; onActivated: scroller.pressKey(win.pageStep) }
+    Shortcut { sequences: ["Shift+Space", "PgUp"]; enabled: !win.typing; onActivated: scroller.pressKey(-win.pageStep) }
     Shortcut { sequence: "H"; enabled: !win.typing; onActivated: win.scrollSideways(-1) }
     Shortcut { sequence: "L"; enabled: !win.typing; onActivated: win.scrollSideways(1) }
     Shortcut { sequences: ["G", "Home"]; enabled: !win.typing; onActivated: win.jumpTo(false) }
@@ -303,27 +352,56 @@ ApplicationWindow {
             bottomMargin: Math.round(page.bodySize * 4)
             boundsBehavior: Flickable.StopAtBounds
             keyNavigationEnabled: false
-            onContentHeightChanged: {
-                if (holdingEnd.running)
-                    win.stickToEnd()
-                if (holdingRow.running)
-                    Qt.callLater(win.holdRow)
-            }
-            onOriginYChanged: {
-                if (holdingEnd.running)
-                    win.stickToEnd()
-                if (holdingRow.running)
-                    Qt.callLater(win.holdRow)
-            }
+            onContentHeightChanged: win.holdOn()
+            onOriginYChanged: win.holdOn()
             onMovementStarted: {
-                holdingEnd.stop()
-                holdingRow.stop()
+                scroller.stop()
+                win.letGo()
             }
-            ScrollBar.vertical: ScrollBar { }
+            ScrollBar.vertical: ScrollBar {
+                onPressedChanged: {
+                    scroller.stop()
+                    win.letGo()
+                }
+            }
+            focus: true
+            Keys.onReleased: event => {
+                if (!event.isAutoRepeat)
+                    scroller.releaseKey()
+            }
+
+            // Together these three keep every wheel event from the list's own
+            // wheel handling. The last declared hears an event first, so
+            // the fingers' handler knows whether a mouse's wheel turned.
+            //
+            // Sideways there is nothing to scroll, but a gesture may start so.
+            WheelHandler {
+                orientation: Qt.Horizontal
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            }
+            // Fingers on a touchpad, and what scrolls evenly like them but
+            // without a gesture's end, such as a trackpoint.
+            WheelHandler {
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: event => {
+                    if (event.phase === Qt.ScrollEnd)
+                        scroller.liftFingers()
+                    else if (!notches.active)
+                        scroller.moveFingers(-event.pixelDelta.y)
+                }
+            }
+            WheelHandler {
+                id: notches
+                onWheel: event => scroller.turnWheel(event.angleDelta.y)
+            }
 
             // A click in the page gives the keyboard back to the page, so N
             // and the arrows work after a click out of the search field.
             TapHandler {
+                onPressedChanged: {
+                    if (pressed)
+                        scroller.stop()
+                }
                 onTapped: {
                     win.panels.focusPage()
                     blocks.forceActiveFocus()
@@ -351,7 +429,7 @@ ApplicationWindow {
             objectName: "notice"
             visible: !win.hasBlocks && !backend.loading
             anchors.centerIn: parent
-            width: Math.min(parent.width - 2 * win.sideMargin, 520)
+            width: Math.min(parent.width - 2 * win.smallestSideMargin, 520)
             spacing: 14
 
             readonly property bool failed: backend.errorText !== ""

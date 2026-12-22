@@ -48,6 +48,8 @@ add_md_quill_test(ansicht_tests src/resources.qrc)
 add_md_quill_test(integration_tests src/resources.qrc)
 # The table of contents and the search, down to the keys in the real window.
 add_md_quill_test(navigation_tests src/resources.qrc)
+# The wheel, the touchpad and held keys, and the column as the window grows.
+add_md_quill_test(scrolling_tests src/resources.qrc)
 # Resizes, scrolls and reloads a large document hundreds of times and checks
 # that the reader's memory stays flat.
 add_md_quill_test(memory_tests src/resources.qrc)

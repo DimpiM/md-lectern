@@ -1,0 +1,386 @@
+// How the page moves under the wheel, the touchpad and held keys, and how the
+// column follows the window, in the real window.
+#include <QImage>
+#include <QPointF>
+#include <QSignalSpy>
+#include <QWheelEvent>
+
+#include "readerwindow.h"
+
+namespace {
+
+using ReaderWindow::Reader;
+using ReaderWindow::writeFile;
+
+constexpr int notchAngle = 120;
+constexpr int notchLines = 4;
+constexpr int windowHeight = 800;
+// Long enough for a step to have come to rest, and well short of a drift.
+constexpr int settleMs = 400;
+constexpr int gestureStepMs = 8;
+constexpr int photoWidth = 3000;
+constexpr int photoHeight = 40;
+
+QByteArray paragraphs(int count) {
+    QByteArray markdown;
+    for (int i = 0; i < count; ++i)
+        markdown += "Paragraph " + QByteArray::number(i)
+                    + " goes on for long enough to wrap in any window, narrow or wide, so that a new width gives it "
+                      "a new height; it says nothing else of interest, but it says so at some length, and then once "
+                      "more, for the sake of the very widest of windows, which would hold it on one line.\n\n";
+    return markdown;
+}
+
+QByteArray wideCode() {
+    return "```\n" + QByteArray("a line of code that is far too long ").repeated(20) + "\n"
+           + QByteArray("next\n").repeated(60) + "```\n\n";
+}
+
+} // namespace
+
+class ScrollingTests : public QObject {
+    Q_OBJECT
+
+    std::unique_ptr<Reader> m_reader;
+    QQuickItem *m_list = nullptr;
+    QElapsedTimer m_clock;
+
+    void open(const QByteArray &markdown, int width = 1000) {
+        m_reader = std::make_unique<Reader>(this);
+        QVERIFY(m_reader->show(markdown));
+        m_list = m_reader->item("blocks");
+        QVERIFY(m_list);
+        resize(width);
+        // Past the time a jump or a new width holds the page in place.
+        QTest::qWait(settleMs + 100);
+    }
+
+    void resize(int width) {
+        m_reader->window->resize(width, windowHeight);
+        // Usually enough, and hundreds of widths then take no time.
+        QCoreApplication::processEvents();
+        QTRY_COMPARE(m_list->width(), qreal(width));
+    }
+
+    qreal position() const { return m_list->property("contentY").toReal(); }
+    qreal notch() const { return notchLines * style()->property("bodyLineHeight").toReal(); }
+    QObject *scroller() const { return m_reader->window->findChild<QObject *>("scroller"); }
+
+    QObject *style() const {
+        return QuickItems::named(m_reader->window->contentItem(), "outline")->property("reader").value<QObject *>();
+    }
+    qreal columnWidth() const { return style()->property("columnWidth").toReal(); }
+
+    // As Qt's Wayland plugin sends them: a mouse's wheel has no phases, and
+    // fingers count as synthesized.
+    void send(QPoint pixels, QPoint angle, Qt::ScrollPhase phase, Qt::MouseEventSource source,
+              Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+        const QPointF middle(m_list->width() / 2, windowHeight / 2.0);
+        QWheelEvent event(middle, middle, pixels, angle, Qt::NoButton, modifiers, phase, false, source);
+        event.setTimestamp(quint64(m_clock.elapsed()) + 1);
+        QCoreApplication::sendEvent(m_reader->window, &event);
+    }
+    void turnWheel(int angle, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+        send({0, angle / 8}, {0, angle}, Qt::NoScrollPhase, Qt::MouseEventNotSynthesized, modifiers);
+    }
+    void moveFingers(QPoint pixels, Qt::ScrollPhase phase = Qt::ScrollUpdate) {
+        send(pixels, pixels * 12, phase, Qt::MouseEventSynthesizedBySystem);
+    }
+    void swipe(QPoint pixels, int steps) {
+        send({}, {}, Qt::ScrollBegin, Qt::MouseEventNotSynthesized);
+        for (int i = 0; i < steps; ++i) {
+            moveFingers(pixels);
+            QTest::qWait(gestureStepMs);
+        }
+    }
+    void liftFingers() { moveFingers({}, Qt::ScrollEnd); }
+
+private slots:
+    void initTestCase() { m_clock.start(); }
+
+    void cleanup() {
+        if (m_reader)
+            QVERIFY2(m_reader->warnings.isEmpty(), qPrintable(m_reader->warnings.join('\n')));
+        m_reader.reset();
+    }
+
+    // --- The wheel --------------------------------------------------------
+
+    void aNotchMovesAtOnceAndComesToRest() {
+        open(paragraphs(200));
+        const qreal start = position();
+        turnWheel(-notchAngle);
+        QVERIFY(position() > start);
+        QTest::qWait(settleMs);
+        QVERIFY(qAbs(position() - start - notch()) < 1);
+        QVERIFY(!scroller()->property("frames").value<QObject *>()->property("running").toBool());
+    }
+
+    void fastTurningAddsUp() {
+        open(paragraphs(200));
+        const qreal start = position();
+        constexpr int notches = 15;
+        for (int i = 0; i < notches; ++i) {
+            turnWheel(-notchAngle);
+            QTest::qWait(20);
+        }
+        QTest::qWait(settleMs);
+        QVERIFY2(qAbs(position() - start - notches * notch()) < 1, qPrintable(QString::number(position() - start)));
+    }
+
+    // A high-resolution wheel sends a notch in parts, and covers the same.
+    void partsOfANotchMakeANotch() {
+        open(paragraphs(200));
+        const qreal start = position();
+        for (int i = 0; i < 8; ++i)
+            turnWheel(-notchAngle / 8);
+        QTest::qWait(settleMs);
+        QVERIFY(qAbs(position() - start - notch()) < 1);
+    }
+
+    void turningBackReversesAtOnce() {
+        open(paragraphs(200));
+        for (int i = 0; i < 10; ++i)
+            turnWheel(-notchAngle);
+        QTest::qWait(30);
+        const qreal before = position();
+        turnWheel(notchAngle);
+        QTest::qWait(settleMs);
+        QVERIFY(qAbs(before - position() - notch()) < 1);
+    }
+
+    void theWheelStopsAtBothEnds() {
+        open(paragraphs(12));
+        const qreal top = position();
+        turnWheel(notchAngle);
+        QTest::qWait(50);
+        QCOMPARE(position(), top);
+        for (int i = 0; i < 60; ++i) {
+            turnWheel(-notchAngle);
+            QTest::qWait(5);
+        }
+        QTest::qWait(settleMs);
+        QVERIFY(m_list->property("atYEnd").toBool());
+        turnWheel(notchAngle);
+        QTest::qWait(settleMs);
+        QVERIFY(!m_list->property("atYEnd").toBool());
+    }
+
+    // Over a block that scrolls sideways, the plain wheel still moves the
+    // page, and only Shift moves the block.
+    void wideCodeLetsThePageScroll() {
+        open(paragraphs(1) + wideCode() + paragraphs(50));
+        const qreal start = position();
+        turnWheel(-notchAngle, Qt::ShiftModifier);
+        QTest::qWait(settleMs);
+        QCOMPARE(position(), start);
+        turnWheel(-notchAngle);
+        QTest::qWait(settleMs);
+        QVERIFY(qAbs(position() - start - notch()) < 1);
+        const qreal beforeSwipe = position();
+        swipe({0, -10}, 5);
+        QCOMPARE(position() - beforeSwipe, 50.0);
+    }
+
+    // --- The touchpad -----------------------------------------------------
+
+    // A gesture that begins a pixel sideways, over a block that is already
+    // scrolled, still scrolls the page.
+    void aSlantedSwipeOverWideCodeScrollsThePage() {
+        open(paragraphs(1) + wideCode() + paragraphs(50));
+        QTest::keyClick(m_reader->window, Qt::Key_L);
+        QVERIFY(QuickItems::named(m_list, "fadeBefore")->isVisible());
+        QVERIFY(QuickItems::named(m_list, "fadeAfter")->isVisible());
+        const qreal start = position();
+        send({}, {}, Qt::ScrollBegin, Qt::MouseEventNotSynthesized);
+        moveFingers({-1, 0});
+        QTest::qWait(gestureStepMs);
+        for (int i = 0; i < 10; ++i) {
+            moveFingers({0, -10});
+            QTest::qWait(gestureStepMs);
+        }
+        QCOMPARE(position() - start, 100.0);
+    }
+
+    void thePageFollowsTheFingers() {
+        open(paragraphs(200));
+        const qreal start = position();
+        send({}, {}, Qt::ScrollBegin, Qt::MouseEventNotSynthesized);
+        for (int i = 1; i <= 20; ++i) {
+            moveFingers({0, -7});
+            QCOMPARE(position(), start + i * 7);
+            QTest::qWait(gestureStepMs);
+            QCOMPARE(position(), start + i * 7);
+        }
+    }
+
+    void liftingMovingFingersCoasts() {
+        open(paragraphs(200));
+        swipe({0, -10}, 20);
+        const qreal lifted = position();
+        liftFingers();
+        QTRY_VERIFY(position() > lifted + 100);
+        // Fingers back on the pad take the page over where it is.
+        moveFingers({0, -5});
+        const qreal caught = position();
+        QTest::qWait(100);
+        QCOMPARE(position(), caught);
+    }
+
+    void liftingRestingFingersDoesNot() {
+        open(paragraphs(200));
+        swipe({0, -10}, 20);
+        QTest::qWait(100);
+        const qreal rested = position();
+        liftFingers();
+        QTest::qWait(100);
+        QCOMPARE(position(), rested);
+    }
+
+    // A trackpoint scrolls evenly but without phases, and isn't a wheel.
+    void evenScrollingWithoutPhasesFollowsToo() {
+        open(paragraphs(200));
+        const qreal start = position();
+        for (int i = 0; i < 10; ++i)
+            moveFingers({0, -3}, Qt::NoScrollPhase);
+        QCOMPARE(position(), start + 30);
+    }
+
+    // --- The keys ---------------------------------------------------------
+
+    void aHeldKeyMovesEvenlyUntilReleased() {
+        open(paragraphs(200));
+        for (int i = 0; i < 4; ++i)
+            QTest::keyPress(m_reader->window, Qt::Key_J);
+        QList<qreal> steps;
+        for (int i = 0; i < 5; ++i) {
+            const qreal before = position();
+            QMetaObject::invokeMethod(scroller(), "advance", Q_ARG(QVariant, 0.01));
+            steps << position() - before;
+        }
+        QVERIFY(steps[0] > 1);
+        for (const qreal step : std::as_const(steps))
+            QVERIFY(qAbs(step - steps[0]) < 0.01);
+
+        QTest::keyRelease(m_reader->window, Qt::Key_J);
+        QTest::qWait(settleMs);
+        const qreal rested = position();
+        QTest::qWait(100);
+        QCOMPARE(position(), rested);
+    }
+
+    // The release may go to another window; the page must not run on.
+    void aKeyThatStopsRepeatingIsNotHeld() {
+        open(paragraphs(400));
+        QTest::keyPress(m_reader->window, Qt::Key_J);
+        QTest::keyPress(m_reader->window, Qt::Key_J);
+        QTest::qWait(settleMs + 200);
+        const qreal rested = position();
+        QTest::qWait(100);
+        QCOMPARE(position(), rested);
+    }
+
+    // --- Holding the page in place ----------------------------------------
+
+    void theWheelEndsAHeldEnd() {
+        open(paragraphs(200));
+        QTest::keyClick(m_reader->window, Qt::Key_G, Qt::ShiftModifier);
+        QTRY_VERIFY(m_list->property("atYEnd").toBool());
+        const qreal end = position();
+        turnWheel(3 * notchAngle);
+        QTest::qWait(settleMs);
+        QVERIFY(qAbs(end - position() - 3 * notch()) < 1);
+    }
+
+    void theWheelEndsAHeldRow() {
+        open(paragraphs(100) + "# Target\n\n" + paragraphs(100));
+        m_reader->backend->openLink("#target");
+        QTRY_VERIFY(position() > windowHeight);
+        const qreal target = position();
+        turnWheel(-notchAngle);
+        QTest::qWait(settleMs);
+        QVERIFY2(qAbs(position() - target - notch()) < 1, qPrintable(QString("%1 -> %2").arg(target).arg(position())));
+    }
+
+    // --- The width --------------------------------------------------------
+
+    void theColumnFollowsTheWindow() {
+        open(paragraphs(20), 480);
+        qreal lastColumn = 0;
+        qreal lastMargin = 0;
+        for (const int width : {480, 1000, 1700, 2500, 5000}) {
+            resize(width);
+            const qreal margin = (width - columnWidth()) / 2;
+            QVERIFY(columnWidth() > lastColumn);
+            QVERIFY(margin >= lastMargin);
+            QVERIFY2(columnWidth() > width * 0.85, qPrintable(QString::number(columnWidth())));
+            lastColumn = columnWidth();
+            lastMargin = margin;
+        }
+    }
+
+    void theReaderKeepsTheirPlaceAsTheWidthChanges() {
+        open(paragraphs(200), 1000);
+        m_list->setProperty("contentY", 6000);
+        QTest::qWait(50);
+        auto topRow = [this] {
+            int row = -1;
+            QMetaObject::invokeMethod(m_list, "indexAt", Q_RETURN_ARG(int, row), Q_ARG(qreal, m_list->width() / 2),
+                                      Q_ARG(qreal, position()));
+            return row;
+        };
+        const int row = topRow();
+        QVERIFY(row > 0);
+        for (int width = 1000; width >= 480; width -= 40) {
+            resize(width);
+            QCOMPARE(topRow(), row);
+        }
+        for (int width = 480; width <= 2400; width += 80) {
+            resize(width);
+            QCOMPARE(topRow(), row);
+        }
+        QTest::qWait(settleMs + 100);
+        QCOMPARE(topRow(), row);
+
+        // From the very top, the top stays.
+        QTest::keyClick(m_reader->window, Qt::Key_G);
+        resize(700);
+        QTest::qWait(50);
+        QVERIFY(m_list->property("atYBeginning").toBool());
+    }
+
+    // Dragging the window's edge must not decode a picture for every pixel;
+    // that is what this reader was written to avoid.
+    void aDragDecodesAPictureOnlyAFewTimes() {
+        open(paragraphs(1), 480);
+        QImage photo(photoWidth, photoHeight, QImage::Format_RGB32);
+        photo.fill(Qt::darkCyan);
+        QVERIFY(photo.save(m_reader->dir.filePath("photo.png")));
+        const QString path = m_reader->dir.filePath("pictures.md");
+        QVERIFY(writeFile(path, "![A photo](photo.png)\n"));
+        m_reader->backend->open(path);
+        QTRY_VERIFY(QuickItems::named(m_list, "picture"));
+        QQuickItem *picture = QuickItems::named(m_list, "picture");
+        const auto decodedWidth = [picture] { return picture->property("sourceSize").toSize().width(); };
+        QTRY_COMPARE(picture->property("progress").toReal(), 1.0);
+
+        QQuickItem *cover = QuickItems::named(m_list, "pictureCover");
+        QVERIFY(!cover->isVisible());
+
+        QSignalSpy decodes(picture, SIGNAL(sourceSizeChanged()));
+        for (int width = 480; width <= 3600; width += 13) {
+            resize(width);
+            QVERIFY(picture->width() <= photoWidth);
+            QVERIFY(decodedWidth() >= picture->width());
+            QVERIFY(decodedWidth() <= photoWidth);
+            // The old picture stays in sight while a sharper one is decoded.
+            QVERIFY(!cover->isVisible());
+        }
+        QVERIFY2(decodes.size() <= 4, qPrintable(QString::number(decodes.size())));
+        QTRY_COMPARE(picture->property("progress").toReal(), 1.0);
+        QCOMPARE(picture->implicitWidth(), qreal(photoWidth));
+    }
+};
+
+QTEST_MAIN(ScrollingTests)
+#include "scrolling_tests.moc"

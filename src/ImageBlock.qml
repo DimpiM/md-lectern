@@ -3,8 +3,8 @@ import QtQuick.Controls
 import QtQuick.Controls.Material
 
 // An image on its own line. Local images load in the background, never
-// larger than they are nor than the column's widest size; web images wait
-// for the reader's click, unless they were fetched before.
+// larger than they are nor much larger than the column; web images wait for
+// the reader's click, unless they were fetched before.
 BlockRow {
     id: block
 
@@ -24,7 +24,11 @@ BlockRow {
     readonly property bool showsPicture: imageUrl.toString() !== "" && sizeKnown && picture.status !== Image.Error
     // A web image nobody has fetched yet, and that isn't on its way.
     readonly property bool waitsForClick: imageRemote && imageUrl.toString() === "" && !imageLoading
-    readonly property real decodeWidth: Math.round(reader.maxColumnWidth * Screen.devicePixelRatio)
+
+    // The picture that is drawn already, if only at another size. A reused
+    // row still holds another block's, which must stay covered.
+    property url drawnUrl
+    ListView.onPooled: drawnUrl = ""
 
     contentHeight: imageColumn.height
 
@@ -41,19 +45,26 @@ BlockRow {
 
             Image {
                 id: picture
+                objectName: "picture"
                 anchors.fill: parent
                 source: block.sizeKnown ? block.imageUrl : ""
                 asynchronous: true
                 fillMode: Image.PreserveAspectFit
                 mipmap: true
-                // Bound to the widest the column gets, not its current width,
-                // so resizing the window never decodes the image again.
-                sourceSize.width: block.sizeKnown ? Math.min(block.imageSize.width, block.decodeWidth) : block.decodeWidth
+                // Stays the same through most widths of the window, and where
+                // it does change, the old picture stays until the new is in.
+                sourceSize.width: block.sizeKnown ? Math.min(block.imageSize.width, block.reader.decodeWidth) : block.reader.decodeWidth
+                retainWhileLoading: true
+                onStatusChanged: {
+                    if (status === Image.Ready)
+                        block.drawnUrl = source
+                }
             }
 
             Rectangle {
+                objectName: "pictureCover"
                 anchors.fill: parent
-                visible: picture.status !== Image.Ready
+                visible: picture.status !== Image.Ready && block.drawnUrl !== picture.source
                 radius: theme.radius
                 color: block.reader.codeBackground
             }

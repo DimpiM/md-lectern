@@ -9,6 +9,7 @@ QtObject {
     property int baseSize: 12
     property real zoom: 1
     property real columnWidth: 640
+    property real pixelRatio: 1
 
     property color background: "black"
     property color text: "white"
@@ -34,10 +35,16 @@ QtObject {
     readonly property real lineHeight: bodyLineEm / fontLineBox
     readonly property real headingLineHeight: headingLineEm / fontLineBox
     readonly property real codeLineHeight: codeLineEm * codeSize / codeMetrics.height
-    // About 75 characters a line: long enough to read in flow, short enough
-    // for the eye to find the next line. Measured on ordinary prose, since a
-    // font's average character width counts capitals and wide glyphs alike.
-    readonly property real maxColumnWidth: Math.ceil(sampleLine.advanceWidth)
+    // About 75 characters a line: the room the text needs before anything
+    // else may sit beside it. Measured on ordinary prose, since a font's
+    // average character width counts capitals and wide glyphs alike.
+    readonly property real comfortableColumnWidth: Math.ceil(sampleLine.advanceWidth)
+    // How wide pictures are decoded: at least the column's own pixels, in
+    // steps that double, so dragging the window's edge from the narrowest to
+    // the widest decodes a picture again only a few times.
+    readonly property int smallestDecodeWidth: 1024
+    readonly property int decodeWidth: smallestDecodeWidth
+        * Math.pow(2, Math.max(0, Math.ceil(Math.log2(columnWidth * pixelRatio / smallestDecodeWidth))))
     readonly property real bodyLineHeight: Math.round(bodySize * bodyLineEm)
 
     readonly property int paragraphGap: Math.round(bodySize * 0.95)

@@ -4,6 +4,7 @@
 // memory back, so this is the behavior that matters most.
 #include <QDir>
 #include <QFile>
+#include <QImage>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickItem>
@@ -36,6 +37,8 @@ constexpr int warmUpReloads = 10;
 // adds about 20 MB over 300 rounds. So this catches any leak from about
 // 35 KB per round up, without failing on the drift.
 constexpr qint64 allowedGrowthBytes = 10 * 1024 * 1024;
+// A picture wider than the column, so a new width can decode it again.
+constexpr QSize photoSize(1600, 1200);
 constexpr int narrowWidth = 480;
 constexpr int widthSteps = 37;
 constexpr int widthStep = 23;
@@ -85,9 +88,12 @@ class MemoryTests : public QObject {
         if (!showcase.open(QIODevice::ReadOnly) || !QDir(m_dir.path()).mkpath("img"))
             return false;
         const QByteArray once = showcase.readAll();
-        for (const char *name : {"img/gradient.png", "img/diagram.svg"})
-            if (!QFile::copy(data + "/" + name, m_dir.filePath(QString::fromUtf8(name))))
-                return false;
+        if (!QFile::copy(data + "/img/diagram.svg", m_dir.filePath("img/diagram.svg")))
+            return false;
+        QImage photo(photoSize, QImage::Format_RGB32);
+        photo.fill(Qt::darkCyan);
+        if (!photo.save(m_dir.filePath("img/gradient.png")))
+            return false;
         m_documentPath = m_dir.filePath("large.md");
         QFile large(m_documentPath);
         return large.open(QIODevice::WriteOnly) && large.write(once.repeated(showcaseCopies)) > 0;
