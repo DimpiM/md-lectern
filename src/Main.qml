@@ -118,18 +118,19 @@ ApplicationWindow {
     }
 
     // The text at the top of the page: its row, and how far into the row as
-    // a share of its height. Row -1 is the very top, above the first row.
+    // a share of its height. Row -1 is the margin above the first row, whose
+    // height doesn't change, so there the distance itself counts.
     function currentPlace() {
-        const row = blocks.contentY <= blocks.originY ? -1 : blocks.indexAt(blocks.width / 2, blocks.contentY)
+        const row = blocks.indexAt(blocks.width / 2, blocks.contentY)
         const item = row >= 0 ? blocks.itemAtIndex(row) : null
-        return item ? { row: row, share: (blocks.contentY - item.y) / item.height }
-                    : { row: -1, share: 0 }
+        return item ? { row: row, share: (blocks.contentY - item.y) / item.height, distance: 0 }
+                    : { row: -1, share: 0, distance: blocks.contentY - blocks.originY }
     }
 
     // A new width gives every row a new height, which would carry the text
     // away from the reader. The place is taken before the rows re-wrap and
     // kept through a whole drag, or its rounding would add up.
-    property var heldPlace: ({ row: -1, share: 0 })
+    property var heldPlace: ({ row: -1, share: 0, distance: 0 })
     property real heldContentY: 0
     function rewrap() {
         const alreadyHeld = holdingPlace.running && blocks.contentY === win.heldContentY
@@ -146,7 +147,8 @@ ApplicationWindow {
     function putBackPlace() {
         const top = scroller.firstContentY()
         const item = win.heldPlace.row >= 0 ? blocks.itemAtIndex(win.heldPlace.row) : null
-        const place = item ? Math.round(item.y + win.heldPlace.share * item.height) : top
+        const place = item ? Math.round(item.y + win.heldPlace.share * item.height)
+                           : blocks.originY + win.heldPlace.distance
         blocks.contentY = Math.max(top, Math.min(scroller.lastContentY(), place))
         win.heldContentY = blocks.contentY
     }
@@ -170,6 +172,7 @@ ApplicationWindow {
     // A match stays put when its block is in full view below the search
     // bar, and comes to the middle of the page otherwise.
     function revealRow(row) {
+        scroller.stop()
         const item = blocks.itemAtIndex(row)
         const top = blocks.contentY + (win.searchOpen ? searchBar.y + searchBar.height : 0)
         if (item && item.y >= top && item.y + item.height <= blocks.contentY + blocks.height)
@@ -198,22 +201,25 @@ ApplicationWindow {
         blocks.contentY = scroller.lastContentY()
     }
 
+    // How long rows may take to learn their true heights.
+    readonly property int settleMs: 400
+
     // Rows made at the end only learn their wrapped height a moment later,
     // which pushes the real end down; follow it until the rows have settled
     // or the reader scrolls.
     Timer {
         id: holdingEnd
-        interval: 400
+        interval: win.settleMs
     }
 
     Timer {
         id: holdingRow
-        interval: 400
+        interval: win.settleMs
     }
 
     Timer {
         id: holdingPlace
-        interval: 400
+        interval: win.settleMs
     }
 
     readonly property real lineStep: page.bodyLineHeight * 3
@@ -261,6 +267,21 @@ ApplicationWindow {
         target: backend
         function onAnchorRequested(row) { win.showRow(row, ListView.Beginning) }
         function onZoomChanged() { zoomBadge.show() }
+    }
+
+    // Another document starts at rest, whatever moved or held the last one.
+    Connections {
+        target: backend.model
+        function onModelReset() {
+            scroller.stop()
+            win.letGo()
+        }
+    }
+
+    // A key released in another window is never heard of here.
+    onActiveChanged: {
+        if (!active)
+            scroller.releaseKey()
     }
 
     Connections {

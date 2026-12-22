@@ -90,9 +90,11 @@ QtObject {
         startMoving()
     }
 
-    // Ends in the easing of a single step, at the speed it had.
+    // Ends in the easing of a single step, at the speed it had. The next
+    // press is a new one, however soon it comes.
     function releaseKey() {
         keyHeld.stop()
+        lastKeyTime = 0
         if (heldSpeed !== 0)
             moveBy(heldSpeed * stepSettleTime, stepSettleTime)
     }

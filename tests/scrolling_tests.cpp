@@ -66,6 +66,9 @@ class ScrollingTests : public QObject {
     qreal notch() const { return notchLines * style()->property("bodyLineHeight").toReal(); }
     QObject *scroller() const { return m_reader->window->findChild<QObject *>("scroller"); }
 
+    bool moving() const { return scroller()->property("frames").value<QObject *>()->property("running").toBool(); }
+    qreal heldSpeed() const { return scroller()->property("heldSpeed").toReal(); }
+
     QObject *style() const {
         return QuickItems::named(m_reader->window->contentItem(), "outline")->property("reader").value<QObject *>();
     }
@@ -113,7 +116,7 @@ private slots:
         QVERIFY(position() > start);
         QTest::qWait(settleMs);
         QVERIFY(qAbs(position() - start - notch()) < 1);
-        QVERIFY(!scroller()->property("frames").value<QObject *>()->property("running").toBool());
+        QVERIFY(!moving());
     }
 
     void fastTurningAddsUp() {
@@ -262,11 +265,53 @@ private slots:
         for (const qreal step : std::as_const(steps))
             QVERIFY(qAbs(step - steps[0]) < 0.01);
 
+        // At once, not only when the key is missed for repeating.
         QTest::keyRelease(m_reader->window, Qt::Key_J);
+        QCOMPARE(heldSpeed(), 0.0);
         QTest::qWait(settleMs);
         const qreal rested = position();
         QTest::qWait(100);
         QCOMPARE(position(), rested);
+    }
+
+    // Two quick presses are two steps, not a held key.
+    void twoQuickPressesAreTwoSteps_data() {
+        QTest::addColumn<Qt::Key>("key");
+        QTest::addColumn<QByteArray>("step");
+        QTest::newRow("line") << Qt::Key_J << QByteArray("lineStep");
+        QTest::newRow("page") << Qt::Key_Space << QByteArray("pageStep");
+    }
+    void twoQuickPressesAreTwoSteps() {
+        QFETCH(Qt::Key, key);
+        QFETCH(QByteArray, step);
+        open(paragraphs(200));
+        const qreal start = position();
+        QTest::keyClick(m_reader->window, key);
+        QTest::qWait(60);
+        QTest::keyClick(m_reader->window, key);
+        QTest::qWait(settleMs);
+        const qreal wanted = 2 * m_reader->window->property(step.constData()).toReal();
+        QVERIFY2(qAbs(position() - start - wanted) < 1, qPrintable(QString::number(position() - start)));
+    }
+
+    // The release goes to the other window, and the page stops all the same.
+    void anotherWindowTakingTheKeysReleasesTheKey() {
+        open(paragraphs(200));
+        m_reader->window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(m_reader->window));
+        QWindow other;
+        other.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&other));
+        m_reader->window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(m_reader->window));
+        QTest::keyPress(m_reader->window, Qt::Key_J);
+        QTest::keyPress(m_reader->window, Qt::Key_J);
+        QVERIFY(heldSpeed() > 0);
+        QSignalSpy active(m_reader->window, &QWindow::activeChanged);
+        other.requestActivate();
+        if (active.isEmpty())
+            QVERIFY(active.wait());
+        QCOMPARE(heldSpeed(), 0.0);
     }
 
     // The release may go to another window; the page must not run on.
@@ -288,8 +333,38 @@ private slots:
         QTRY_VERIFY(m_list->property("atYEnd").toBool());
         const qreal end = position();
         turnWheel(3 * notchAngle);
+        QTRY_VERIFY(!moving());
+        // New heights for the rows, which an end still held would follow.
+        m_reader->backend->zoomIn();
+        QTest::qWait(50);
+        QVERIFY(position() < end);
+        QVERIFY(!m_list->property("atYEnd").toBool());
+    }
+
+    void anotherDocumentStartsAtItsTop() {
+        open(paragraphs(200));
+        const qreal top = position();
+        const QString path = m_reader->dir.filePath("other.md");
+        QVERIFY(writeFile(path, "# Other\n\n" + paragraphs(200)));
+        swipe({0, -30}, 20);
+        liftFingers();
+        QSignalSpy reset(m_reader->backend->model(), &QAbstractItemModel::modelReset);
+        m_reader->backend->open(path);
+        QTRY_COMPARE(reset.size(), 1);
         QTest::qWait(settleMs);
-        QVERIFY(qAbs(end - position() - 3 * notch()) < 1);
+        QCOMPARE(position() - m_list->property("originY").toReal(), top);
+    }
+
+    // A match already in view stays there, though the page was coasting.
+    void aMatchInViewStopsTheCoasting() {
+        open(paragraphs(200));
+        swipe({0, -10}, 20);
+        liftFingers();
+        const int topRow = m_reader->window->property("topRow").toInt();
+        QMetaObject::invokeMethod(m_reader->window, "revealRow", Q_ARG(QVariant, topRow + 2));
+        const qreal revealed = position();
+        QTest::qWait(100);
+        QCOMPARE(position(), revealed);
     }
 
     void theWheelEndsAHeldRow() {
@@ -347,6 +422,41 @@ private slots:
         resize(700);
         QTest::qWait(50);
         QVERIFY(m_list->property("atYBeginning").toBool());
+    }
+
+    // Between the very top and the first row, a new width moves nothing.
+    void theTopMarginKeepsItsPlaceToo() {
+        open(paragraphs(200), 1000);
+        const qreal inMargin = m_list->property("originY").toReal() - 5;
+        m_list->setProperty("contentY", inMargin);
+        QTest::qWait(50);
+        resize(700);
+        QTest::qWait(50);
+        QCOMPARE(position() - m_list->property("originY").toReal(), -5.0);
+    }
+
+    // Short columns leave their room to a long one, which wraps only once
+    // the table is as wide as the text around it.
+    void aLongTableColumnTakesTheRoomLeft() {
+        const QByteArray head = "| a | b | c |\n|---|---|---|\n";
+        open(head + "| 1 | yes | " + QByteArray("many words ").repeated(60) + " |\n", 2500);
+        const auto tableWidth = [this] { return QuickItems::named(m_list, "tableFrame")->width(); };
+        QTRY_COMPARE(tableWidth(), columnWidth());
+        resize(1000);
+        QTRY_COMPARE(tableWidth(), columnWidth());
+        QVERIFY(!QuickItems::named(m_list, "fadeAfter")->isVisible());
+    }
+
+    void aSmallTableStaysSmallAndAHugeOneScrolls() {
+        open("| a | b |\n|---|---|\n| 1 | 2 |\n", 1000);
+        QVERIFY(QuickItems::named(m_list, "tableFrame")->width() < 200);
+        constexpr int columns = 12;
+        const QByteArray row = "|" + QByteArray("some words in a cell that is long |").repeated(columns) + "\n";
+        const QString path = m_reader->dir.filePath("huge.md");
+        QVERIFY(writeFile(path, row + "|" + QByteArray("---|").repeated(columns) + "\n" + row));
+        m_reader->backend->open(path);
+        QTRY_COMPARE(QuickItems::named(m_list, "tableFrame")->width(), columnWidth());
+        QTRY_VERIFY(QuickItems::named(m_list, "fadeAfter")->isVisible());
     }
 
     // Dragging the window's edge must not decode a picture for every pixel;
