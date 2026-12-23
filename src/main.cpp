@@ -1,4 +1,4 @@
-// md-quill: a fast, good-looking Markdown reader for Omarchy.
+// md-lectern: a fast, good-looking Markdown reader for Omarchy.
 
 #include <QCommandLineParser>
 #include <algorithm>
@@ -21,14 +21,14 @@
 
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
-    app.setApplicationName("md-quill");
-    app.setApplicationVersion(MD_QUILL_VERSION);
+    app.setApplicationName("md-lectern");
+    app.setApplicationVersion(MD_LECTERN_VERSION);
 
-    // Matches the window to md-quill.desktop, so the compositor (Wayland app_id)
+    // Matches the window to md-lectern.desktop, so the compositor (Wayland app_id)
     // and the launcher pick up the installed icon. The compiled-in copy covers
     // a run from build/, and needs qt6-svg's icon engine.
-    app.setDesktopFileName("md-quill");
-    app.setWindowIcon(QIcon::fromTheme("md-quill", QIcon(":/md-quill.svg")));
+    app.setDesktopFileName("md-lectern");
+    app.setWindowIcon(QIcon::fromTheme("md-lectern", QIcon(":/md-lectern.svg")));
 
     QQuickStyle::setStyle("Material");
 
@@ -38,7 +38,7 @@ int main(int argc, char *argv[]) {
     app.installTranslator(&translator);
 
     QCommandLineParser arguments;
-    arguments.setApplicationDescription("MD Quill, a Markdown reader");
+    arguments.setApplicationDescription("MD Lectern, a Markdown reader");
     arguments.addHelpOption();
     arguments.addVersionOption();
     arguments.addPositionalArgument("file", "The Markdown file to open.", "[file]");

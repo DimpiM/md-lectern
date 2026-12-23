@@ -11,7 +11,7 @@ ApplicationWindow {
     minimumWidth: 420
     minimumHeight: 320
     visible: true
-    title: backend.title !== "" ? qsTr("%1 – MD Quill").arg(backend.title) : "MD Quill"
+    title: backend.title !== "" ? qsTr("%1 – MD Lectern").arg(backend.title) : "MD Lectern"
     color: theme.background
 
     Material.theme: theme.light ? Material.Light : Material.Dark
@@ -462,7 +462,7 @@ ApplicationWindow {
                 Layout.preferredHeight: 72
                 Layout.bottomMargin: 8
                 visible: !notice.failed
-                source: "qrc:/md-quill.svg"
+                source: "qrc:/md-lectern.svg"
                 sourceSize.width: 144
                 sourceSize.height: 144
             }
@@ -474,7 +474,7 @@ ApplicationWindow {
                 wrapMode: Text.Wrap
                 text: notice.failed ? qsTr("Could not open the file")
                     : notice.empty ? qsTr("This file is empty")
-                    : "MD Quill"
+                    : "MD Lectern"
                 font.pixelSize: Math.round(page.bodySize * 1.6)
                 font.bold: true
                 color: notice.failed ? theme.colors.red : theme.foreground

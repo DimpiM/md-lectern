@@ -73,7 +73,7 @@ void registerPortalFilterTypes() {
 }
 
 QString portalToken() {
-    return QStringLiteral("mdquill_%1").arg(QRandomGenerator::global()->generate());
+    return QStringLiteral("md_lectern_%1").arg(QRandomGenerator::global()->generate());
 }
 
 // The portal wants folders as NUL-terminated bytes, not strings.

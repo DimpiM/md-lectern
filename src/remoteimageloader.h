@@ -26,7 +26,7 @@ public:
     static constexpr qint64 DefaultMaximumBytes = 20 * 1024 * 1024;
     static constexpr std::chrono::milliseconds DefaultTimeout{30000};
 
-    // An empty folder means ~/.cache/md-quill/images; tests pass their own.
+    // An empty folder means ~/.cache/md-lectern/images; tests pass their own.
     explicit RemoteImageLoader(const QString &cacheDirectory = {}, QObject *parent = nullptr);
     ~RemoteImageLoader() override;
 

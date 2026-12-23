@@ -197,7 +197,7 @@ private slots:
 
         // A QML file left out of the resources would escape the check, so
         // every one in the sources must have been read.
-        const QStringList sources = QDir(QStringLiteral(MDQUILL_TEST_DATA "/../../src")).entryList({"*.qml"}, QDir::Files);
+        const QStringList sources = QDir(QStringLiteral(MD_LECTERN_TEST_DATA "/../../src")).entryList({"*.qml"}, QDir::Files);
         QVERIFY(!sources.isEmpty());
         for (const QString &source : sources)
             QVERIFY2(checked.contains(source), qPrintable(source + " was not checked"));
@@ -321,7 +321,7 @@ private slots:
         const QDBusConnection connection = QDBusConnection::connectToBus(QString::fromUtf8(address), "private");
         QVERIFY(connection.isConnected());
 
-        const QString service = "org.mdquill.HungPortal";
+        const QString service = "org.mdlectern.HungPortal";
         QProcess blackHole;
         QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
         environment.insert("DBUS_SESSION_BUS_ADDRESS", QString::fromUtf8(address));

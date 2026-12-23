@@ -87,7 +87,7 @@ jobs:
         run: |
           sha256sum --check ./*.sha256
           pacman -U --noconfirm ./*.pkg.tar.zst
-          pacman -Qkk md-quill
+          pacman -Qkk md-lectern
 
       - name: Start it with a document
         # The app draws its window offscreen, saves it as a picture and quits. Only what the package itself depends on is installed here, so a missing dependency shows.
@@ -96,10 +96,10 @@ jobs:
           cat > /tmp/start.sh <<'SCRIPT'
           set -euo pipefail
           export QT_QPA_PLATFORM=offscreen QT_FORCE_STDERR_LOGGING=1
-          version=$(pacman -Q md-quill | sed 's/.* \(.*\)-.*/\1/')
-          [[ $(md-quill --version) == "md-quill $version" ]]
+          version=$(pacman -Q md-lectern | sed 's/.* \(.*\)-.*/\1/')
+          [[ $(md-lectern --version) == "md-lectern $version" ]]
           printf '# Hello\n\n```cpp\nint answer = 42;\n```\n' > ~/hello.md
-          OMARCHY_LOOK_SCREENSHOT=$HOME/window.png timeout 60 md-quill ~/hello.md 2>&1 | tee ~/log
+          OMARCHY_LOOK_SCREENSHOT=$HOME/window.png timeout 60 md-lectern ~/hello.md 2>&1 | tee ~/log
           test -s ~/window.png
           if grep -E 'qrc:|QQml|is not installed|cannot open|No such' ~/log; then
             exit 1
@@ -125,4 +125,4 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
-            --title "MD Quill ${GITHUB_REF_NAME#v}" ./*.pkg.tar.zst ./*.sha256
+            --title "MD Lectern ${GITHUB_REF_NAME#v}" ./*.pkg.tar.zst ./*.sha256

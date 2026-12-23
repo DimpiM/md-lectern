@@ -427,10 +427,10 @@ private slots:
 
     // mmdc comes from npm, not from an Arch package, so CI can't list it as a
     // check dependency. CMake registers this case as its own test, with
-    // MD_QUILL_REAL_MMDC set, only where it finds mmdc, and says so when it
+    // MD_LECTERN_REAL_MMDC set, only where it finds mmdc, and says so when it
     // doesn't; once switched on, a missing or broken mmdc fails.
     void realMmdcDrawsTheDiagram() {
-        const QString mmdc = qEnvironmentVariable("MD_QUILL_REAL_MMDC");
+        const QString mmdc = qEnvironmentVariable("MD_LECTERN_REAL_MMDC");
         if (mmdc.isEmpty())
             QSKIP("runs as the mermaid_real_mmdc test, which CMake registers where mmdc is installed");
         QVERIFY2(QFileInfo(mmdc).isExecutable(), qPrintable("not an executable: " + mmdc));

@@ -11,7 +11,7 @@ QString WatchedPaths::nearestExisting(const QString &path) {
 
 void WatchedPaths::watch(QFileSystemWatcher &watcher, const QString &path) {
     if (!watcher.addPath(path))
-        qWarning("md-quill: cannot watch %s, so changes to it are missed", qUtf8Printable(path));
+        qWarning("md-lectern: cannot watch %s, so changes to it are missed", qUtf8Printable(path));
 }
 
 void WatchedPaths::watchOnly(QFileSystemWatcher &watcher, QStringList paths) {

@@ -49,7 +49,7 @@ Backend::Backend(FilePicker *picker, const Locations &locations, QObject *parent
 }
 
 QString Backend::defaultSettingsFile() {
-    return QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation) + QStringLiteral("/md-quill.conf");
+    return QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation) + QStringLiteral("/md-lectern.conf");
 }
 
 void Backend::saveOutlineOpen() {
@@ -60,7 +60,7 @@ void Backend::saveOutlineOpen() {
     settings.setValue(outlineOpenKey, m_panels.outlineOpen());
     settings.sync();
     if (settings.status() != QSettings::NoError)
-        qWarning("md-quill: could not save the settings to %s", qPrintable(m_settingsFile));
+        qWarning("md-lectern: could not save the settings to %s", qPrintable(m_settingsFile));
 }
 
 QString Backend::title() const {

@@ -25,7 +25,7 @@ class MermaidRenderer : public QObject {
 
 public:
     // Tests pass a temp cache directory and a fake mmdc. An empty cache
-    // directory means ~/.cache/md-quill/mermaid, an empty mmdc means the one
+    // directory means ~/.cache/md-lectern/mermaid, an empty mmdc means the one
     // on PATH or in ~/.local/bin, where `npm install -g --prefix ~/.local`
     // puts it.
     explicit MermaidRenderer(const QString &cacheDirectory = {}, const QString &mmdc = {},

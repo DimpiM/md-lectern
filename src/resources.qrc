@@ -20,7 +20,7 @@
         <file alias="OutlinePane.qml">OutlinePane.qml</file>
         <file alias="PageScroller.qml">PageScroller.qml</file>
         <file alias="SearchBar.qml">SearchBar.qml</file>
-        <file alias="md-quill.svg">../share/md-quill.svg</file>
+        <file alias="md-lectern.svg">../share/md-lectern.svg</file>
         <file alias="i18n/en.json">i18n/en.json</file>
         <file alias="i18n/de.json">i18n/de.json</file>
     </qresource>

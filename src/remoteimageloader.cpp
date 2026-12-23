@@ -113,7 +113,7 @@ RemoteImageLoader::~RemoteImageLoader() {
 }
 
 QString RemoteImageLoader::defaultCacheDirectory() {
-    return QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + "/md-quill/images";
+    return QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + "/md-lectern/images";
 }
 
 QString RemoteImageLoader::cacheDirectory() const {

@@ -104,7 +104,7 @@ BlockList showcase(const QString &imageFolder) {
                     "<a href=\"#lists\">a jump to the lists</a> and <a href=\"https://example.org\">a link</a>.";
     rich.plainText = "Some bold, italic, inline code, struck and a jump to the lists and a link.";
     return {
-        heading("MD Quill", 1, "md-quill"),
+        heading("MD Lectern", 1, "md-lectern"),
         rich,
         heading("Lists", 2, "lists"),
         listItem("Apples", 1, false, 0),
@@ -680,7 +680,7 @@ private slots:
         auto *notice = named(window->contentItem(), "notice");
         QVERIFY(notice);
         QVERIFY(notice->isVisible());
-        QCOMPARE(named(window->contentItem(), "noticeTitle")->property("text").toString(), QString("MD Quill"));
+        QCOMPARE(named(window->contentItem(), "noticeTitle")->property("text").toString(), QString("MD Lectern"));
 
         // Ctrl+O asks the picker.
         QTest::keyClick(window, Qt::Key_O, Qt::ControlModifier);
@@ -693,7 +693,7 @@ private slots:
         QTRY_VERIFY(list->isVisible());
         QVERIFY(!notice->isVisible());
         QCOMPARE(list->property("count").toInt(), int(showcase(images).size()));
-        QCOMPARE(window->title(), QString("showcase.md – MD Quill"));
+        QCOMPARE(window->title(), QString("showcase.md – MD Lectern"));
 
         // Walk the whole document so every block type is made at least once.
         window->resize(900, 2400);

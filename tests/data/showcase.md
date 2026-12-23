@@ -1,7 +1,7 @@
-# MD Quill Showcase – Schaufenster
+# MD Lectern Showcase – Schaufenster
 
-Dieses Dokument enthält jeden Blocktyp, den MD Quill zeichnet. This document contains every
-block type MD Quill renders, so a single look at it shows whether anything is broken.
+Dieses Dokument enthält jeden Blocktyp, den MD Lectern zeichnet. This document contains every
+block type MD Lectern renders, so a single look at it shows whether anything is broken.
 
 ## Inline-Formatierung / Inline formatting
 
@@ -104,7 +104,7 @@ flowchart LR
 ```mermaid
 sequenceDiagram
     participant Leser as Reader
-    participant App as MD Quill
+    participant App as MD Lectern
     Leser->>App: Datei öffnen
     App->>App: Parsen im Hintergrund
     App-->>Leser: Blöcke anzeigen

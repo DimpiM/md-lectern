@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>MD Lectern</title>
+  <desc>A lectern seen from the front, with a pale page bearing the Markdown mark (an M and a down arrow) on its desk, each piece with a hard shadow, on a transparent background.</desc>
+  <defs>
+    <linearGradient id="wood" gradientUnits="userSpaceOnUse" x1="0" y1="480" x2="0" y2="100">
+      <stop stop-color="#7aa2f7"/>
+      <stop offset="1" stop-color="#bb9af7"/>
+    </linearGradient>
+  </defs>
+  <!-- The post and the foot; one hard shadow for the whole stand. -->
+  <g fill="#0e0e14" transform="translate(0 10)">
+    <path d="M220 330H292V436H220Z"/>
+    <rect x="136" y="424" width="240" height="52" rx="20"/>
+    <path d="M104 112H408L480 312H32Z" stroke="#0e0e14" stroke-width="32" stroke-linejoin="round"/>
+  </g>
+  <path d="M220 330H292V436H220Z" fill="#7aa2f7"/>
+  <path d="M220 328H292V362H220Z" fill="#0e0e14" opacity=".45"/>
+  <rect x="136" y="424" width="240" height="52" rx="20" fill="url(#wood)"/>
+  <!-- The desk, wider towards the reader. -->
+  <path d="M104 112H408L480 312H32Z" fill="url(#wood)" stroke="url(#wood)" stroke-width="32" stroke-linejoin="round"/>
+  <!-- The page, resting on the desk and reaching over its upper edge. -->
+  <path d="M142 58H370L408 282H104Z" fill="#0e0e14" stroke="#0e0e14" stroke-width="24" stroke-linejoin="round" transform="translate(0 10)"/>
+  <path d="M142 58H370L408 282H104Z" fill="#c0caf5" stroke="#c0caf5" stroke-width="24" stroke-linejoin="round"/>
+  <!-- The Markdown mark: an M and a down arrow. -->
+  <g transform="translate(256 170) scale(.88) translate(-256 -170)" fill="none" stroke="#565f89" stroke-width="32" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M144 228V112L194 168L244 112V228"/>
+    <path d="M326 112V224M284 184L326 228L368 184"/>
+  </g>
+</svg>

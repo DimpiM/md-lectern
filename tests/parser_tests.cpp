@@ -15,7 +15,7 @@ constexpr qint64 oneMegabyte = 1024 * 1024;
 constexpr qint64 parseBudgetMilliseconds = 100;
 
 QString readTestFile(const QString &name) {
-    QFile file(QStringLiteral(MDQUILL_TEST_DATA "/") + name);
+    QFile file(QStringLiteral(MD_LECTERN_TEST_DATA "/") + name);
     if (!file.open(QIODevice::ReadOnly))
         qFatal("cannot open test data %s", qPrintable(file.fileName()));
     return QString::fromUtf8(file.readAll());
@@ -501,7 +501,7 @@ void ParserTests::showcaseParsesCompletely() {
 
     const Block &title = blocks.first();
     QCOMPARE(title.type, BlockType::Heading);
-    QCOMPARE(title.anchor, QStringLiteral("md-quill-showcase--schaufenster"));
+    QCOMPARE(title.anchor, QStringLiteral("md-lectern-showcase--schaufenster"));
 
     QStringList anchors;
     for (const Block &block : blocks) {

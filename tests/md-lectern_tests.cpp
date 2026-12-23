@@ -165,7 +165,7 @@ QMap<QString, bool> translatables(const QString &folder, QStringList *problems) 
 
 } // namespace
 
-class MdQuillTests : public QObject {
+class MdLecternTests : public QObject {
     Q_OBJECT
 
 private slots:
@@ -414,5 +414,5 @@ private slots:
     }
 };
 
-QTEST_MAIN(MdQuillTests)
-#include "md-quill_tests.moc"
+QTEST_MAIN(MdLecternTests)
+#include "md-lectern_tests.moc"

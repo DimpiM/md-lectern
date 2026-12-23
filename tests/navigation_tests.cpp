@@ -392,7 +392,7 @@ private slots:
     void outlineStateIsRemembered() {
         QTemporaryDir dir;
         const Backend::Locations locations{dir.filePath("m"), dir.filePath("no-mmdc"), dir.filePath("i"),
-                                           dir.filePath("config/md-quill.conf")};
+                                           dir.filePath("config/md-lectern.conf")};
         {
             Backend backend(nullptr, locations);
             QVERIFY(!backend.outlineOpen());

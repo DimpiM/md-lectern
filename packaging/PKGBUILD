@@ -1,15 +1,15 @@
 # Builds the checkout this file lies in, so a clone, a tag and CI all package
 # exactly the source beside them: `cd packaging && makepkg -si`.
 #
-# This file is the one list of what MD Quill needs, which CI reads too, and
+# This file is the one list of what MD Lectern needs, which CI reads too, and
 # pkgver is the one place its version is written: CMake reads it from here, and
 # a release is tagged v<pkgver>.
-pkgname=md-quill
-pkgver=0.1.0
+pkgname=md-lectern
+pkgver=0.2.0
 pkgrel=1
 pkgdesc='A fast, good-looking Markdown reader for Omarchy'
 arch=('x86_64')
-url='https://github.com/DimpiM/md-quill'
+url='https://github.com/DimpiM/md-lectern'
 license=('MIT')
 options=('!debug')
 depends=(
@@ -25,6 +25,9 @@ depends=(
   'syntax-highlighting'
   'xdg-desktop-portal' # The file dialog.
 )
+# The app's name up to 0.1.0.
+replaces=('md-quill')
+conflicts=('md-quill')
 makedepends=('cmake')
 # The tests lay out real text, which takes a font, and start a private D-Bus.
 checkdepends=('dbus' 'ttf-liberation')

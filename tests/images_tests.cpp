@@ -354,7 +354,7 @@ private slots:
     }
 
     void cachesUnderTheUsersCacheFolder() {
-        QVERIFY(RemoteImageLoader::defaultCacheDirectory().endsWith("/md-quill/images"));
+        QVERIFY(RemoteImageLoader::defaultCacheDirectory().endsWith("/md-lectern/images"));
         RemoteImageLoader loader;
         QCOMPARE(loader.cacheDirectory(), RemoteImageLoader::defaultCacheDirectory());
     }
